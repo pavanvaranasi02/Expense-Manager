@@ -17,6 +17,8 @@ import FamilyComparisonScreen from "../screens/family/FamilyComparisonScreen";
 import FamilyExpensesScreen from "../screens/family/FamilyExpensesScreen";
 import FamilyTemplatesScreen from "../screens/family/FamilyTemplatesScreen";
 import EditTemplateScreen from "../screens/family/EditTemplateScreen";
+import AddInsuranceScreen from "../screens/insurance/AddInsuranceScreen";
+import InsuranceScreen from "../screens/insurance/InsuranceScreen";
 
 const Stack = createNativeStackNavigator();
 
@@ -52,6 +54,8 @@ const FamilyNavigator = () => {
       <Stack.Screen name="FamilyTemplates" component={FamilyTemplatesScreen} />
       <Stack.Screen name="AddTemplate" component={AddTemplateScreen} />
       <Stack.Screen name="EditTemplate" component={EditTemplateScreen} />
+      <Stack.Screen name="FamilyInsurance" component={InsuranceScreen} />
+      <Stack.Screen name="AddFamilyInsurance" component={AddInsuranceScreen} />
     </Stack.Navigator>
   );
 };

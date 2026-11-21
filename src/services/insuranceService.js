@@ -61,10 +61,10 @@ export const advanceDueDate = (dateStr, frequencyId) => {
   return parsed.toISOString().split('T')[0];
 };
 
-export const getInsurances = async () => {
+export const getInsurances = async (familyId = null) => {
   try {
     const userId = getUserId();
-    if (await isLocalMode()) {
+    if (!familyId && await isLocalMode()) {
       const items = await getLocalCollection(LOCAL_COLLECTIONS.INSURANCES);
       return {
         success: true,
@@ -72,7 +72,10 @@ export const getInsurances = async () => {
       };
     }
 
-    const q = query(collection(db, 'users', userId, 'insurances'), orderBy('createdAt', 'desc'));
+    const colRef = familyId
+      ? collection(db, 'families', familyId, 'insurances')
+      : collection(db, 'users', userId, 'insurances');
+    const q = query(colRef, orderBy('createdAt', 'desc'));
     const snap = await getDocs(q);
     const insurances = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     return { success: true, insurances };
@@ -82,7 +85,7 @@ export const getInsurances = async () => {
   }
 };
 
-export const addInsurance = async (data) => {
+export const addInsurance = async (data, familyId = null) => {
   try {
     const userId = getUserId();
     const typeMeta = INSURANCE_TYPES.find((t) => t.id === data.type) || INSURANCE_TYPES[0];
@@ -106,20 +109,24 @@ export const addInsurance = async (data) => {
       note: data.note?.trim() || '',
       paymentHistory: [],
       isActive: true,
+      ...(familyId ? { familyId, addedBy: userId } : {}),
     };
 
-    if (await isLocalMode()) {
+    if (!familyId && await isLocalMode()) {
       const saved = await addLocalDoc(LOCAL_COLLECTIONS.INSURANCES, policy);
       await logUserAction('ADD_INSURANCE', { id: saved.id, type: policy.type, name: policy.name });
       return { success: true, id: saved.id, insurance: saved };
     }
 
-    const ref = await addDoc(collection(db, 'users', userId, 'insurances'), {
+    const colRef = familyId
+      ? collection(db, 'families', familyId, 'insurances')
+      : collection(db, 'users', userId, 'insurances');
+    const ref = await addDoc(colRef, {
       ...policy,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-    await logUserAction('ADD_INSURANCE', { id: ref.id, type: policy.type, name: policy.name });
+    await logUserAction('ADD_INSURANCE', { id: ref.id, type: policy.type, name: policy.name, familyId });
     return { success: true, id: ref.id, insurance: { id: ref.id, ...policy } };
   } catch (error) {
     console.error('addInsurance error:', error);
@@ -127,7 +134,7 @@ export const addInsurance = async (data) => {
   }
 };
 
-export const updateInsurance = async (id, updates) => {
+export const updateInsurance = async (id, updates, familyId = null) => {
   try {
     const userId = getUserId();
     const typeMeta = INSURANCE_TYPES.find((t) => t.id === updates.type);
@@ -136,12 +143,15 @@ export const updateInsurance = async (id, updates) => {
       ...(typeMeta ? { typeName: typeMeta.fullName } : {}),
     };
 
-    if (await isLocalMode()) {
+    if (!familyId && await isLocalMode()) {
       await updateLocalDoc(LOCAL_COLLECTIONS.INSURANCES, id, payload);
       return { success: true };
     }
 
-    await updateDoc(doc(db, 'users', userId, 'insurances', id), {
+    const docRef = familyId
+      ? doc(db, 'families', familyId, 'insurances', id)
+      : doc(db, 'users', userId, 'insurances', id);
+    await updateDoc(docRef, {
       ...payload,
       updatedAt: serverTimestamp(),
     });
@@ -152,15 +162,18 @@ export const updateInsurance = async (id, updates) => {
   }
 };
 
-export const deleteInsurance = async (id) => {
+export const deleteInsurance = async (id, familyId = null) => {
   try {
     const userId = getUserId();
-    if (await isLocalMode()) {
+    if (!familyId && await isLocalMode()) {
       await deleteLocalDoc(LOCAL_COLLECTIONS.INSURANCES, id);
       return { success: true };
     }
 
-    await deleteDoc(doc(db, 'users', userId, 'insurances', id));
+    const docRef = familyId
+      ? doc(db, 'families', familyId, 'insurances', id)
+      : doc(db, 'users', userId, 'insurances', id);
+    await deleteDoc(docRef);
     return { success: true };
   } catch (error) {
     console.error('deleteInsurance error:', error);
@@ -168,15 +181,22 @@ export const deleteInsurance = async (id) => {
   }
 };
 
-export const markPremiumPaid = async (id, paidDate = new Date().toISOString().split('T')[0]) => {
+export const markPremiumPaid = async (
+  id,
+  paidDate = new Date().toISOString().split('T')[0],
+  familyId = null
+) => {
   try {
     const userId = getUserId();
     let current;
 
-    if (await isLocalMode()) {
+    if (!familyId && await isLocalMode()) {
       current = await getLocalDoc(LOCAL_COLLECTIONS.INSURANCES, id);
     } else {
-      const snap = await getDoc(doc(db, 'users', userId, 'insurances', id));
+      const docRef = familyId
+        ? doc(db, 'families', familyId, 'insurances', id)
+        : doc(db, 'users', userId, 'insurances', id);
+      const snap = await getDoc(docRef);
       if (snap.exists()) current = { id: snap.id, ...snap.data() };
     }
 
@@ -190,7 +210,7 @@ export const markPremiumPaid = async (id, paidDate = new Date().toISOString().sp
     };
     const paymentHistory = [entry, ...(current.paymentHistory || [])];
 
-    return await updateInsurance(id, { nextDueDate, paymentHistory });
+    return await updateInsurance(id, { nextDueDate, paymentHistory }, familyId);
   } catch (error) {
     console.error('markPremiumPaid error:', error);
     return { success: false, error: error.message };

@@ -33,7 +33,12 @@ const FILTER_TABS = [
   ...INSURANCE_TYPES.map((t) => ({ id: t.id, label: t.name })),
 ];
 
-const InsuranceScreen = ({ navigation }) => {
+const InsuranceScreen = ({ navigation, route }) => {
+  const familyId = route?.params?.familyId || null;
+  const familyName = route?.params?.familyName || '';
+  const isFamily = Boolean(familyId);
+  const addRouteName = isFamily ? 'AddFamilyInsurance' : 'AddInsurance';
+
   const userProfile = useAuthStore((s) => s.userProfile);
   const isStealthMode = useAuthStore((s) => s.isStealthMode);
   const cs = userProfile?.currencySymbol || getCurrencySymbol(userProfile?.currency, '₹');
@@ -45,7 +50,7 @@ const InsuranceScreen = ({ navigation }) => {
 
   const fetchPolicies = useCallback(async () => {
     try {
-      const res = await getInsurances();
+      const res = await getInsurances(familyId);
       if (res?.success) {
         setInsurances(res.insurances || []);
       }
@@ -55,7 +60,7 @@ const InsuranceScreen = ({ navigation }) => {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [familyId]);
 
   useFocusEffect(
     useCallback(() => {
@@ -81,7 +86,7 @@ const InsuranceScreen = ({ navigation }) => {
         {
           text: 'Mark Paid',
           onPress: async () => {
-            const res = await markPremiumPaid(policy.id);
+            const res = await markPremiumPaid(policy.id, undefined, familyId);
             if (res.success) {
               fetchPolicies();
             } else {
@@ -103,7 +108,7 @@ const InsuranceScreen = ({ navigation }) => {
           text: 'Delete',
           style: 'destructive',
           onPress: async () => {
-            const res = await deleteInsurance(policy.id);
+            const res = await deleteInsurance(policy.id, familyId);
             if (res.success) {
               fetchPolicies();
             } else {
@@ -159,14 +164,20 @@ const InsuranceScreen = ({ navigation }) => {
   return (
     <SafeAreaView edges={['top']} style={styles.container}>
       <ScreenHeader
-        title="Insurance"
-        subtitle="Health, Term & Car"
+        title={isFamily ? 'Family Insurance' : 'Insurance'}
+        subtitle={isFamily ? familyName || 'Shared Health & Protection' : 'Health, Term & Car'}
         showBack
         navigation={navigation}
         rightActions={
           <TouchableOpacity
             style={styles.addHeaderBtn}
-            onPress={() => navigation.navigate('AddInsurance')}
+            onPress={() =>
+              navigation.navigate(addRouteName, {
+                familyId,
+                familyName,
+                initialType: isFamily ? 'health' : selectedType === 'all' ? 'health' : selectedType,
+              })
+            }
             accessibilityLabel="Add insurance policy"
           >
             <Ionicons name="add" size={20} color="#FFFFFF" />
@@ -258,7 +269,9 @@ const InsuranceScreen = ({ navigation }) => {
             description="Track your Health, Term Life, and Car insurance coverage, premiums, and renewal dates in one place."
             actionLabel="Add Policy"
             onAction={() =>
-              navigation.navigate('AddInsurance', {
+              navigation.navigate(addRouteName, {
+                familyId,
+                familyName,
                 initialType: selectedType === 'all' ? 'health' : selectedType,
               })
             }
@@ -345,7 +358,12 @@ const InsuranceScreen = ({ navigation }) => {
                     <TouchableOpacity
                       style={styles.actionBtn}
                       onPress={() =>
-                        navigation.navigate('AddInsurance', { policy, editMode: true })
+                        navigation.navigate(addRouteName, {
+                          policy,
+                          editMode: true,
+                          familyId,
+                          familyName,
+                        })
                       }
                     >
                       <Ionicons name="create-outline" size={15} color={Theme.colors.textSecondary} />

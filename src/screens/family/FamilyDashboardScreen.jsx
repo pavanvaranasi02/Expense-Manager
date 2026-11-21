@@ -244,6 +244,15 @@ const FamilyDashboardScreen = ({ navigation }) => {
                 { label: "Export", icon: "download", screen: "ExportExpenses" },
                 { label: "Expenses", icon: "receipt", screen: "FamilyExpenses" },
                 { label: "Budget", icon: "wallet", screen: "FamilyBudget" },
+                {
+                  label: "Insurance",
+                  icon: "shield-checkmark",
+                  screen: "FamilyInsurance",
+                  params: {
+                    familyId: userProfile?.familyId || family?.id,
+                    familyName: family?.name || "",
+                  },
+                },
                 ...(canManageMembers()
                   ? [{ label: "Invite Link", icon: "mail", screen: "FamilyInvite" }]
                   : []),
@@ -251,7 +260,7 @@ const FamilyDashboardScreen = ({ navigation }) => {
                 <TouchableOpacity
                   key={action.label}
                   style={styles.gridActionBtn}
-                  onPress={() => navigation.navigate(action.screen)}
+                  onPress={() => navigation.navigate(action.screen, action.params)}
                 >
                   <View
                     style={[

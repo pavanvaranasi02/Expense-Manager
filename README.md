@@ -25,10 +25,11 @@ graph TD
     OnboardCheck -- Yes --> Dashboard[🏠 Smart Dashboard]
     
     subgraph MainApp [Main Application Experience]
-        Dashboard --> Transactions[📑 Transactions List]
-        Dashboard --> Analytics[📊 Deep Analytics]
+        Dashboard --> Transactions[📑 Activity: Expenses & Income]
+        Dashboard --> Plan[📅 Plan: Budgets & Card Bills]
+        Dashboard --> Wealth[💼 Wealth: Accounts, Portfolio & Insurance]
         Dashboard --> Family[👥 Family Hub]
-        Dashboard --> Profile[👤 Your Profile & Settings]
+        Dashboard --> Profile[👤 Profile & Settings]
         Dashboard --> QuickAdd[➕ Quick Transaction]
     end
 
@@ -40,10 +41,11 @@ graph TD
         Family --> SharedSpend[Shared Household Track]
         Family --> FamilyBudgets[Collaborative Budgeting]
         
-        Profile --> Portfolio[📈 Investment Portfolio]
+        Wealth --> Portfolio[📈 Investment Portfolio & LIC]
+        Wealth --> Insurance[🛡️ Insurance: Health, Term & Car]
         Profile --> StealthMode[🕵️ Public Stealth Mode]
         
-        Portfolio --> SIP_RD[Track SIPs/RDs]
+        Portfolio --> SIP_RD[Track SIPs/RDs & Kite CSV Import]
         
         Dashboard --> CCAlerts[Credit Card Due Reminders]
     end
@@ -78,10 +80,19 @@ graph TD
 - **Member Insights**: See who spent what and compare spending patterns across the family.
 
 ### 📈 Investment Portfolio (Pro)
-- **Multi-Asset Support**: Track 11+ investment types including Mutual Funds, Stocks, Gold, Crypto, FD, and PPF.
+- **Multi-Asset Support**: Track 12+ investment types including Mutual Funds, Stocks, Foreign Stocks, Gold, Crypto, FD, RD, PPF, NPS, Bonds, and **LIC Policies**.
+- **Zerodha Kite / Coin Bulk Import**: Import Mutual Fund and Equity/ETF holdings directly from Kite tradebook CSVs.
 - **SIP & RD Tracking**: Automated reminders for monthly payments with a dedicated "Confirm/Skip" workflow.
 - **Maturity Auto-Credit**: Link investments to bank accounts for automatic crediting upon maturity.
 - **Performance Overview**: Track invested amount vs. current value with ₹ and % return metrics.
+
+### 🛡️ Insurance Tracker (New)
+- **Multi-Policy Coverage**: Dedicated tracking for **Health**, **Term Life**, and **Car / Motor** insurance policies.
+- **Policy-Specific Details**: Track covered members (Health), nominee & cover-till-age (Term), and vehicle registration, IDV & NCB % (Car).
+- **Renewal & Premium Tracking**: View total coverage, annual premium commitments, 30-day renewal alerts, and one-tap **Mark Paid** to advance the next due date.
+
+### 📲 Home Screen Widgets
+- **Quick Glance & Logging**: Native Android & iOS home screen widgets showing bank & cash balances (respecting Stealth Mode) with deep links for quick expense logging.
 
 ### 🎯 Proactive Budgeting
 - **Granular Control**: Set overall monthly limits or category-specific targets.
@@ -150,14 +161,15 @@ Here is exactly what each role can do in the app based on the latest implementat
 ```
 ExpenseManager/
 ├── src/
-│   ├── navigation/        # Root, Auth, Onboarding, and Family Navigators
-│   ├── screens/           # UI implementations (Grouped by Home, Family, Invest, etc.)
-│   ├── services/          # Logic (Auth, Family, Expense, Notification, Export)
-│   ├── store/             # Zustand stores (User, Family, Notifications, Accounts)
+│   ├── navigation/        # Root, Auth, Onboarding, Main Tabs, and Family Navigators
+│   ├── screens/           # UI screens (Home, Activity, Plan, Wealth, Insurance, Family, etc.)
+│   ├── services/          # Business logic (Auth, Family, Expense, Investment, Insurance, Widgets)
+│   ├── store/             # Zustand stores (User, Family, Notifications, Storage Mode)
 │   ├── config/            # Firebase and environmental configuration
 │   ├── components/        # Reusable UI (Family, Notifications, Layout, Charts)
 │   ├── utils/             # Helpers (Formatters, Validators, Code Generators)
 │   └── constants/         # Theme, Colors, Roles, and Static Data
+├── tests/                 # Automated financial integrity & widget unit tests (`npm test`)
 ├── assets/                # App icons, splash, and animation assets
 └── App.js                 # Application entry point
 ```

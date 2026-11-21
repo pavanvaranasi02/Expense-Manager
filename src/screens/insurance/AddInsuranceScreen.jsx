@@ -30,6 +30,7 @@ const AddInsuranceScreen = ({ navigation, route }) => {
   const editMode = Boolean(route?.params?.editMode && route?.params?.policy);
   const existing = route?.params?.policy || {};
   const initialType = route?.params?.initialType || 'health';
+  const familyId = route?.params?.familyId || null;
 
   const userProfile = useAuthStore((s) => s.userProfile);
   const cs = userProfile?.currencySymbol || getCurrencySymbol(userProfile?.currency, '₹');
@@ -96,8 +97,8 @@ const AddInsuranceScreen = ({ navigation, route }) => {
       };
 
       const res = editMode
-        ? await updateInsurance(existing.id, payload)
-        : await addInsurance(payload);
+        ? await updateInsurance(existing.id, payload, familyId)
+        : await addInsurance(payload, familyId);
 
       if (res.success) {
         navigation.goBack();
