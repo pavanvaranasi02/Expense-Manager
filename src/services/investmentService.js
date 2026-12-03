@@ -30,6 +30,20 @@ const getUserId = () => {
   return uid;
 };
 
+const getLegacyDefaultsPatch = (data) => {
+  const patch = {};
+  if (!data?.currency || typeof data.currency !== 'string') {
+    patch.currency = 'INR';
+  }
+  if (typeof data?.exchangeRate !== 'number' || isNaN(data.exchangeRate) || data.exchangeRate <= 0) {
+    patch.exchangeRate = 1;
+  }
+  if (typeof data?.isActive !== 'boolean') {
+    patch.isActive = data?.status !== 'closed';
+  }
+  return patch;
+};
+
 export const INVESTMENT_TYPES = [
   { id: 'mutual_fund', name: 'Mutual Funds', icon: '📊', color: '#6C63FF' },
   { id: 'stocks', name: 'Stocks', icon: '📈', color: '#10B981' },
@@ -190,13 +204,20 @@ export const updateInvestment = async (investmentId, data) => {
       return { success: true };
     }
 
-    await updateDoc(doc(db, 'users', userId, 'investments', investmentId), updateData);
+    const docRef = doc(db, 'users', userId, 'investments', investmentId);
+    const docSnap = await getDoc(docRef);
+    const prevInv = docSnap.exists() ? docSnap.data() : null;
+    const finalPayload = prevInv
+      ? { ...getLegacyDefaultsPatch(prevInv), ...updateData }
+      : updateData;
+
+    await updateDoc(docRef, finalPayload);
     logUserAction({
       action: 'INVESTMENT_UPDATE',
       entity: 'Investments',
-      summary: `Updated investment: ${data.name || investmentId}`,
-      previousState: { id: investmentId },
-      nextState: updateData,
+      summary: `Updated investment: ${data.name || prevInv?.name || investmentId}`,
+      previousState: prevInv || { id: investmentId },
+      nextState: finalPayload,
       explicitUserId: userId,
     });
     return { success: true };
@@ -221,7 +242,7 @@ export const addInvestmentAmount = async (investmentId, amount, currentValue, no
       if (!docSnap.exists()) return { success: false, error: 'Investment not found' };
       data = docSnap.data();
     }
-    const newInvested = (data.investedAmount || 0) + parseFloat(amount);
+    const newInvested = (parseFloat(data.investedAmount) || 0) + (parseFloat(amount) || 0);
     const newCurrentValue = currentValue ? parseFloat(currentValue) : newInvested;
 
     const txnDate = customDate
@@ -231,7 +252,7 @@ export const addInvestmentAmount = async (investmentId, amount, currentValue, no
     const transaction = {
       id: `txn_${Date.now()}`,
       type: 'INVEST',
-      amount: parseFloat(amount),
+      amount: parseFloat(amount) || 0,
       date: txnDate,
       note: note || '',
       balanceAfter: newInvested,
@@ -240,6 +261,7 @@ export const addInvestmentAmount = async (investmentId, amount, currentValue, no
     const existingTxns = data.transactions || [];
 
     const updatePayload = {
+      ...getLegacyDefaultsPatch(data),
       investedAmount: newInvested,
       currentValue: newCurrentValue,
       transactions: [...existingTxns, transaction],
@@ -311,6 +333,7 @@ export const confirmSip = async (investmentId, sipAmount, investedAmount) => {
     data = docSnap.data();
 
     await updateDoc(docRef, {
+      ...getLegacyDefaultsPatch(data),
       investedAmount: newInvested,
       sipHistory: [...(data.sipHistory || []), sipEntry],
       transactions: [...(data.transactions || []), transaction],
@@ -348,6 +371,7 @@ export const skipSip = async (investmentId) => {
     const data = docSnap.data();
 
     await updateDoc(docRef, {
+      ...getLegacyDefaultsPatch(data),
       sipHistory: [...(data.sipHistory || []), sipEntry],
       updatedAt: serverTimestamp(),
     });
@@ -373,12 +397,13 @@ export const confirmRdPayment = async (investmentId, amount) => {
       if (!docSnap.exists()) return { success: false, error: 'Investment not found' };
       data = docSnap.data();
     }
-    const newInvested = (data.investedAmount || 0) + parseFloat(amount);
-    const newCompleted = (data.rdCompletedMonths || 0) + 1;
+    const parsedAmount = parseFloat(amount) || 0;
+    const newInvested = (parseFloat(data.investedAmount) || 0) + parsedAmount;
+    const newCompleted = (parseInt(data.rdCompletedMonths, 10) || 0) + 1;
 
     const paymentEntry = {
       date: new Date().toISOString(),
-      amount: parseFloat(amount),
+      amount: parsedAmount,
       monthNumber: newCompleted,
       confirmed: true,
     };
@@ -386,20 +411,24 @@ export const confirmRdPayment = async (investmentId, amount) => {
     const transaction = {
       id: `txn_${Date.now()}`,
       type: 'RD_PAYMENT',
-      amount: parseFloat(amount),
+      amount: parsedAmount,
       date: new Date().toISOString(),
       note: `RD Payment - Month ${newCompleted}/${data.rdTotalMonths || '?'}`,
       balanceAfter: newInvested,
     };
 
     // Check if RD is complete
-    const isComplete = data.rdTotalMonths && newCompleted >= data.rdTotalMonths;
+    const totalMonths = parseInt(data.rdTotalMonths, 10) || 0;
+    const isComplete = totalMonths > 0 && newCompleted >= totalMonths;
+    const maturityAmt = parseFloat(data.maturityAmount);
+    const nextCurrentValue = isComplete && !isNaN(maturityAmt) && maturityAmt > 0
+      ? maturityAmt
+      : newInvested;
 
     const rdPayload = {
+      ...getLegacyDefaultsPatch(data),
       investedAmount: newInvested,
-      currentValue: data.maturityAmount && isComplete
-        ? parseFloat(data.maturityAmount)
-        : newInvested,
+      currentValue: nextCurrentValue,
       rdCompletedMonths: newCompleted,
       rdPaymentHistory: [...(data.rdPaymentHistory || []), paymentEntry],
       transactions: [...(data.transactions || []), transaction],
@@ -623,6 +652,7 @@ export const processMaturedInvestments = async (investments) => {
           });
         } else {
           await updateDoc(doc(db, 'users', userId, 'investments', inv.id), {
+            ...getLegacyDefaultsPatch(inv),
             maturityCredited: true,
             isActive: false,
             updatedAt: serverTimestamp(),
@@ -684,6 +714,7 @@ export const withdrawInvestmentAmount = async (investmentId, amount, newCurrentV
       });
     } else {
       await updateDoc(docRef, {
+        ...getLegacyDefaultsPatch(data),
         investedAmount: updatedInvested,
         currentValue: updatedCurrent,
         transactions: [...existingTxns, transaction],
@@ -740,13 +771,20 @@ export const updateInvestmentDetails = async (investmentId, details) => {
       return { success: true };
     }
 
-    await updateDoc(doc(db, 'users', userId, 'investments', investmentId), updateData);
+    const docRef = doc(db, 'users', userId, 'investments', investmentId);
+    const docSnap = await getDoc(docRef);
+    const prevInv = docSnap.exists() ? docSnap.data() : null;
+    const finalPayload = prevInv
+      ? { ...getLegacyDefaultsPatch(prevInv), ...updateData }
+      : updateData;
+
+    await updateDoc(docRef, finalPayload);
     logUserAction({
       action: 'INVESTMENT_UPDATE',
       entity: 'Investments',
-      summary: `Updated investment: ${details?.name || investmentId}`,
-      previousState: { id: investmentId },
-      nextState: updateData,
+      summary: `Updated investment: ${details?.name || prevInv?.name || investmentId}`,
+      previousState: prevInv || { id: investmentId },
+      nextState: finalPayload,
       explicitUserId: userId,
     });
     return { success: true };
@@ -899,6 +937,7 @@ export const importTradebookHoldings = async (holdings, onProgress = null) => {
                 incomingStartMs < existingStartMs ? h.startDate : existing.startDate || h.startDate;
 
               const patch = {
+                ...getLegacyDefaultsPatch(existing),
                 investedAmount: nextInvested,
                 currentValue: nextCurrent,
                 transactions: mergedTxns,
