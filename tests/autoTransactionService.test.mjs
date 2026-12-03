@@ -1,0 +1,125 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mockControl } from './mockEnv.mjs';
+import {
+  parseTransactionMessage,
+  buildTransactionFingerprint,
+  parseBulkMessageText,
+  getAutoTrackSettings,
+  updateAutoTrackSettings,
+  processMessagesBatch,
+  syncMessagesInDateRange,
+} from '../src/services/autoTransactionService.js';
+import { LOCAL_COLLECTIONS, saveLocalCollection } from '../src/services/localStorageService.js';
+import useStorageStore from '../src/store/useStorageStore.js';
+
+const ACCOUNTS = [
+  { id: 'acc_hdfc', name: 'HDFC Savings', bankName: 'HDFC', type: 'BANK', accountNumber: '98761234', balance: 50000, isDefault: true },
+  { id: 'acc_cc', name: 'ICICI Coral', bankName: 'ICICI', type: 'CREDIT_CARD', debitCardLast4: '5678', creditLimit: 100000, currentUsage: 0, availableCredit: 100000 },
+];
+
+test.describe('Auto Expense & Credit Transaction Service', () => {
+  test.beforeEach(async () => {
+    mockControl.resetAll();
+    useStorageStore.getState().setStorageMode('local');
+    await saveLocalCollection('test-user-1', LOCAL_COLLECTIONS.ACCOUNTS, ACCOUNTS);
+  });
+
+  test('1. Parses debit/expense and credit/income messages accurately and ignores OTPs', () => {
+    const exp = parseTransactionMessage(
+      {
+        body: 'Rs.450.50 debited from A/c XX1234 at Swiggy via UPI Ref 412345678901',
+        timestamp: 1700000000000,
+      },
+      ACCOUNTS
+    );
+    assert.equal(exp.kind, 'expense');
+    assert.equal(exp.amount, 450.5);
+    assert.equal(exp.accountId, 'acc_hdfc');
+    assert.equal(exp.categoryId, 'food');
+    assert.equal(exp.paymentMode, 'UPI');
+    assert.equal(exp.referenceId, '412345678901');
+
+    const inc = parseTransactionMessage(
+      {
+        body: 'INR 25,000.00 credited to A/c XX1234 Salary Ref 9988776655',
+        timestamp: 1700000060000,
+      },
+      ACCOUNTS
+    );
+    assert.equal(inc.kind, 'income');
+    assert.equal(inc.amount, 25000);
+    assert.equal(inc.source, 'salary');
+    assert.equal(inc.accountId, 'acc_hdfc');
+
+    const otp = parseTransactionMessage(
+      { body: 'Your OTP for Rs.5000 transaction is 123456. Do not share.' },
+      ACCOUNTS
+    );
+    assert.equal(otp, null);
+  });
+
+  test('2. Produces identical fingerprint for SMS and app notification with same Ref ID', () => {
+    const sms = parseTransactionMessage({
+      body: 'Rs.1,200.00 spent on ICICI Card XX5678 at Amazon Ref 7766554433',
+      timestamp: 1700000000000,
+    }, ACCOUNTS);
+    const notif = parseTransactionMessage({
+      title: 'ICICI Bank',
+      body: 'INR 1200 debited on card ending 5678 at Amazon UPI Ref 7766554433',
+      timestamp: 1700000045000,
+    }, ACCOUNTS);
+
+    assert.equal(buildTransactionFingerprint(sms), buildTransactionFingerprint(notif));
+  });
+
+  test('3. Prevents duplicates across repeated batches and overlapping past date ranges', async () => {
+    await updateAutoTrackSettings({
+      enabled: true,
+      autoAddExpenses: true,
+      autoAddCredits: true,
+    });
+
+    const msg1 = {
+      body: 'Rs.320.00 debited from A/c XX1234 at Zomato Ref 111222333444',
+      timestamp: new Date('2026-12-01T10:15:00Z').getTime(),
+    };
+    const msg2 = {
+      body: 'INR 1,500.00 credited to A/c XX1234 Cashback Ref 555666777888',
+      timestamp: new Date('2026-12-02T14:00:00Z').getTime(),
+    };
+
+    const first = await processMessagesBatch([msg1, msg2], {
+      accounts: ACCOUNTS,
+      existingExpenses: [],
+      existingIncomes: [],
+    });
+    assert.equal(first.addedExpenses, 1);
+    assert.equal(first.addedCredits, 1);
+    assert.equal(first.skippedDuplicates, 0);
+
+    // Re-sync overlapping date range with the same messages
+    const second = await syncMessagesInDateRange(
+      new Date('2026-11-30T00:00:00Z'),
+      new Date('2026-12-03T23:59:59Z'),
+      {
+        messages: [msg1, msg2],
+        accounts: ACCOUNTS,
+      }
+    );
+    assert.equal(second.addedExpenses, 0);
+    assert.equal(second.addedCredits, 0);
+    assert.equal(second.skippedDuplicates, 2);
+
+    const savedSettings = await getAutoTrackSettings();
+    assert.ok(savedSettings.lastSyncedAtMs > 0);
+  });
+
+  test('4. Parses bulk pasted messages cleanly', () => {
+    const bulk = parseBulkMessageText(
+      'Rs.199 debited at Netflix Ref 11223344\nRs.500 credited Refund Ref 99887766',
+      new Date('2026-12-02T12:00:00Z')
+    );
+    assert.equal(bulk.length, 2);
+  });
+});
