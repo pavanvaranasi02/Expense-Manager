@@ -115,11 +115,38 @@ test.describe('Auto Expense & Credit Transaction Service', () => {
     assert.ok(savedSettings.lastSyncedAtMs > 0);
   });
 
-  test('4. Parses bulk pasted messages cleanly', () => {
+  test('4. Parses bulk pasted messages cleanly and preserves embedded dates', () => {
     const bulk = parseBulkMessageText(
-      'Rs.199 debited at Netflix Ref 11223344\nRs.500 credited Refund Ref 99887766',
-      new Date('2026-12-02T12:00:00Z')
+      'Rs.199 debited at Netflix on 01-Dec-2026 Ref 11223344\nRs.500 credited Refund on 02/12/2026 Ref 99887766',
+      new Date('2026-12-05T12:00:00Z')
     );
     assert.equal(bulk.length, 2);
+    assert.equal(new Date(bulk[0].timestamp).getDate(), 1);
+    assert.equal(new Date(bulk[1].timestamp).getDate(), 2);
+  });
+
+  test('5. Allows two distinct-merchant transactions of same amount within 2 minutes', async () => {
+    await updateAutoTrackSettings({
+      enabled: true,
+      autoAddExpenses: true,
+      autoAddCredits: true,
+    });
+
+    const t1 = {
+      body: 'Rs.20.00 paid at Chai Point via UPI',
+      timestamp: new Date('2026-12-03T09:00:00Z').getTime(),
+    };
+    const t2 = {
+      body: 'Rs.20.00 paid at Metro Station via UPI',
+      timestamp: new Date('2026-12-03T09:01:00Z').getTime(),
+    };
+
+    const res = await processMessagesBatch([t1, t2], {
+      accounts: ACCOUNTS,
+      existingExpenses: [],
+      existingIncomes: [],
+    });
+    assert.equal(res.addedExpenses, 2);
+    assert.equal(res.skippedDuplicates, 0);
   });
 });

@@ -3,6 +3,7 @@ import DateTimePicker from "@react-native-community/datetimepicker";
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  AppState,
   Dimensions,
   Linking,
   Modal,
@@ -22,6 +23,7 @@ import { auth } from "../../config/firebase";
 import { updateUserProfile } from "../../services/authService";
 import {
   DEFAULT_AUTO_TRACK_SETTINGS,
+  getAutoTrackPermissionStatus,
   getAutoTrackSettings,
   openBackgroundOptimizationSettings,
   openNotificationAccessSettings,
@@ -133,16 +135,34 @@ const SettingsScreen = ({ navigation }) => {
   const [showEndPicker, setShowEndPicker] = useState(false);
   const [showPasteModal, setShowPasteModal] = useState(false);
   const [pasteText, setPasteText] = useState("");
+  const [permStatus, setPermStatus] = useState({
+    supported: Platform.OS === "android",
+    notificationAccess: false,
+    smsAccess: false,
+    batteryOptimizationIgnored: false,
+  });
 
   useEffect(() => {
     let active = true;
-    getAutoTrackSettings().then((loaded) => {
-      if (active && loaded) {
-        setAutoTrackSettings(loaded);
+    const refreshStatus = async () => {
+      const [loaded, perms] = await Promise.all([
+        getAutoTrackSettings(),
+        getAutoTrackPermissionStatus(),
+      ]);
+      if (!active) return;
+      if (loaded) setAutoTrackSettings(loaded);
+      if (perms) setPermStatus(perms);
+    };
+
+    refreshStatus();
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        refreshStatus();
       }
     });
     return () => {
       active = false;
+      sub.remove();
     };
   }, []);
 
@@ -707,14 +727,27 @@ const SettingsScreen = ({ navigation }) => {
                 />
               </View>
 
-              {/* Permission Quick Links + Missed Recovery */}
+              {/* Permission Status + Quick Links + Missed Recovery */}
+              {Platform.OS === "android" && (
+                <View style={[styles.autoRangeBox, styles.borderBottom, { paddingBottom: 10 }]}>
+                  <Text style={styles.autoLastSyncText}>
+                    Notif Access: {permStatus.notificationAccess ? "Granted" : "Required"} • SMS Read: {permStatus.smsAccess ? "Granted" : "Optional"} • Battery: {permStatus.batteryOptimizationIgnored ? "Unrestricted" : "Optimized"}
+                  </Text>
+                </View>
+              )}
               <View style={[styles.autoActionRow, styles.borderBottom]}>
                 <TouchableOpacity
                   style={styles.autoSecondaryBtn}
                   onPress={openNotificationAccessSettings}
                 >
-                  <Ionicons name="notifications-outline" size={15} color={Theme.colors.primary} />
-                  <Text style={styles.autoSecondaryBtnText}>Notification Access</Text>
+                  <Ionicons
+                    name={permStatus.notificationAccess ? "checkmark-circle" : "notifications-outline"}
+                    size={15}
+                    color={permStatus.notificationAccess ? "#10B981" : Theme.colors.primary}
+                  />
+                  <Text style={styles.autoSecondaryBtnText}>
+                    {permStatus.notificationAccess ? "Notif Access On" : "Notification Access"}
+                  </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.autoSecondaryBtn}

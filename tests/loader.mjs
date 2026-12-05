@@ -65,6 +65,7 @@ export async function load(url, context, nextLoad) {
         export const NativeModules = {};
         export const PermissionsAndroid = { PERMISSIONS: {}, RESULTS: { GRANTED: 'granted' }, request: async () => 'granted', requestMultiple: async () => ({}) };
         export const Linking = { sendIntent: async () => {}, openSettings: async () => {} };
+        export const DeviceEventEmitter = { addListener: () => ({ remove: () => {} }) };
       `,
     };
   }

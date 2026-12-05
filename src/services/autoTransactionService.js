@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Linking, NativeModules, PermissionsAndroid, Platform } from 'react-native';
+import { DeviceEventEmitter, Linking, NativeModules, PermissionsAndroid, Platform } from 'react-native';
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db } from '../config/firebase';
 import { getAccounts } from './accountService';
@@ -183,13 +183,18 @@ const ACCOUNT_LAST4_PATTERNS = [
 ];
 
 const CATEGORY_KEYWORDS = [
-  { categoryId: 'food', categoryName: 'Food & Dining', categoryIcon: '🍔', keywords: ['swiggy', 'zomato', 'restaurant', 'cafe', 'coffee', 'starbucks', 'dominos', 'pizza', 'kfc', 'mcdonald', 'bakery', 'food', 'dining', 'eat'] },
-  { categoryId: 'groceries', categoryName: 'Groceries', categoryIcon: '🛒', keywords: ['blinkit', 'zepto', 'instamart', 'bigbasket', 'dmart', 'grocery', 'supermarket', 'reliance fresh', 'more ', 'milk'] },
-  { categoryId: 'travel', categoryName: 'Travel & Fuel', categoryIcon: '🚗', keywords: ['uber', 'ola', 'rapido', 'metro', 'irctc', 'indigo', 'air india', 'petrol', 'fuel', 'hpcl', 'bpcl', 'iocl', 'shell', 'fastag', 'toll', 'parking'] },
-  { categoryId: 'shopping', categoryName: 'Shopping', categoryIcon: '🛍️', keywords: ['amazon', 'flipkart', 'myntra', 'ajio', 'nykaa', 'meesho', 'tata cliq', 'mall', 'store', 'retail'] },
-  { categoryId: 'bills', categoryName: 'Bills & Utilities', categoryIcon: '💡', keywords: ['electricity', 'water', 'gas', 'broadband', 'wifi', 'airtel', 'jio', 'vi ', 'recharge', 'bill', 'dth', 'bescom', 'tatapower'] },
-  { categoryId: 'entertainment', categoryName: 'Entertainment', categoryIcon: '🎬', keywords: ['netflix', 'prime', 'hotstar', 'spotify', 'bookmyshow', 'pvr', 'inox', 'youtube', 'cinema', 'movie'] },
-  { categoryId: 'health', categoryName: 'Healthcare', categoryIcon: '🏥', keywords: ['pharmacy', 'apollo', 'pharmeasy', '1mg', 'hospital', 'clinic', 'doctor', 'medical', 'medplus'] },
+  { categoryId: 'food', categoryName: 'Food & Dining', categoryIcon: '🍕', keywords: ['swiggy', 'zomato', 'restaurant', 'cafe', 'coffee', 'starbucks', 'dominos', 'pizza', 'kfc', 'mcdonald', 'bakery', 'food', 'dining', 'eat'] },
+  { categoryId: 'groceries', categoryName: 'Groceries', categoryIcon: '🥬', keywords: ['blinkit', 'zepto', 'instamart', 'bigbasket', 'dmart', 'grocery', 'supermarket', 'reliance fresh', 'more ', 'milk'] },
+  { categoryId: 'fuel', categoryName: 'Fuel', categoryIcon: '⛽', keywords: ['petrol', 'diesel', 'fuel', 'hpcl', 'bpcl', 'iocl', 'shell', 'indian oil'] },
+  { categoryId: 'travel', categoryName: 'Travel', categoryIcon: '🚗', keywords: ['uber', 'ola', 'rapido', 'metro', 'irctc', 'indigo', 'air india', 'fastag', 'toll', 'parking'] },
+  { categoryId: 'shopping', categoryName: 'Shopping', categoryIcon: '🛒', keywords: ['amazon', 'flipkart', 'myntra', 'ajio', 'nykaa', 'meesho', 'tata cliq', 'mall', 'store', 'retail'] },
+  { categoryId: 'bills', categoryName: 'Bills & Utilities', categoryIcon: '📱', keywords: ['electricity', 'water', 'gas', 'broadband', 'wifi', 'airtel', 'jio', 'vi ', 'recharge', 'bill', 'dth', 'bescom', 'tatapower'] },
+  { categoryId: 'subscription', categoryName: 'Subscriptions', categoryIcon: '🔄', keywords: ['netflix', 'prime', 'hotstar', 'spotify', 'youtube', 'icloud', 'google one', 'subscription', 'autopay'] },
+  { categoryId: 'entertainment', categoryName: 'Entertainment', categoryIcon: '🎬', keywords: ['bookmyshow', 'pvr', 'inox', 'cinema', 'movie'] },
+  { categoryId: 'health', categoryName: 'Health', categoryIcon: '🏥', keywords: ['pharmacy', 'apollo', 'pharmeasy', '1mg', 'hospital', 'clinic', 'doctor', 'medical', 'medplus'] },
+  { categoryId: 'rent', categoryName: 'Rent', categoryIcon: '🏠', keywords: ['rent', 'nobroker', 'mygate'] },
+  { categoryId: 'emi', categoryName: 'EMI', categoryIcon: '🏦', keywords: ['emi', 'loan', 'bajaj finserv'] },
+  { categoryId: 'investment', categoryName: 'Investment', categoryIcon: '📉', keywords: ['zerodha', 'groww', 'kuvera', 'kite', 'sip', 'mutual fund', 'coin'] },
 ];
 
 const INCOME_SOURCE_KEYWORDS = [
@@ -374,6 +379,43 @@ export const parseTransactionMessage = (message, accounts = []) => {
   return parsed;
 };
 
+const MONTHS_MAP = {
+  jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
+  jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11,
+};
+
+const extractMessageDateMs = (text, fallbackMs) => {
+  // DD-MMM-YYYY or DD MMM YY (e.g. 04-Dec-2026, 04 Dec 26)
+  const dmyAlpha = text.match(/\b(\d{1,2})[-\s]([A-Za-z]{3})[-\s](\d{2,4})\b/);
+  if (dmyAlpha) {
+    const day = parseInt(dmyAlpha[1], 10);
+    const mon = MONTHS_MAP[dmyAlpha[2].toLowerCase()];
+    const rawYear = parseInt(dmyAlpha[3], 10);
+    const year = rawYear < 100 ? 2000 + rawYear : rawYear;
+    if (mon !== undefined && day >= 1 && day <= 31) {
+      return new Date(year, mon, day, 12, 0, 0).getTime();
+    }
+  }
+  // YYYY-MM-DD
+  const isoMatch = text.match(/\b(20\d{2})[-/](\d{1,2})[-/](\d{1,2})\b/);
+  if (isoMatch) {
+    const d = new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]), 12, 0, 0);
+    if (!Number.isNaN(d.getTime())) return d.getTime();
+  }
+  // DD/MM/YYYY or DD-MM-YY
+  const dmyNum = text.match(/\b(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})\b/);
+  if (dmyNum) {
+    const day = parseInt(dmyNum[1], 10);
+    const mon = parseInt(dmyNum[2], 10) - 1;
+    const rawYear = parseInt(dmyNum[3], 10);
+    const year = rawYear < 100 ? 2000 + rawYear : rawYear;
+    if (mon >= 0 && mon <= 11 && day >= 1 && day <= 31) {
+      return new Date(year, mon, day, 12, 0, 0).getTime();
+    }
+  }
+  return fallbackMs;
+};
+
 // ============ BULK TEXT PARSER (FOR PAST MESSAGE PASTE/SYNC) ============
 export const parseBulkMessageText = (rawText, defaultDate = new Date()) => {
   if (!rawText || typeof rawText !== 'string') return [];
@@ -384,14 +426,17 @@ export const parseBulkMessageText = (rawText, defaultDate = new Date()) => {
 
   // If single-line separated messages without blank lines, split by newline
   const lines = blocks.length === 1 ? rawText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean) : blocks;
-  const fallbackIso = (defaultDate instanceof Date ? defaultDate : new Date(defaultDate)).toISOString();
+  const fallbackMs = (defaultDate instanceof Date ? defaultDate : new Date(defaultDate)).getTime();
 
-  return lines.map((text, idx) => ({
-    id: `bulk_${idx}_${hashString(text)}`,
-    body: text,
-    date: fallbackIso,
-    timestamp: new Date(fallbackIso).getTime(),
-  }));
+  return lines.map((text, idx) => {
+    const ts = extractMessageDateMs(text, fallbackMs);
+    return {
+      id: `bulk_${idx}_${hashString(text)}`,
+      body: text,
+      date: new Date(ts).toISOString(),
+      timestamp: ts,
+    };
+  });
 };
 
 // ============ NATIVE ANDROID PERMISSIONS & BRIDGES ============
@@ -429,9 +474,50 @@ export const requestBackgroundAndNotificationPermissions = async () => {
   return result;
 };
 
+export const getAutoTrackPermissionStatus = async () => {
+  if (Platform.OS !== 'android') {
+    return {
+      supported: false,
+      notificationAccess: false,
+      smsAccess: false,
+      batteryOptimizationIgnored: false,
+    };
+  }
+
+  let notificationAccess = false;
+  let batteryOptimizationIgnored = false;
+  let smsAccess = false;
+
+  try {
+    const nativeListener = NativeModules?.KoshNotificationListener;
+    if (nativeListener?.isNotificationAccessGranted) {
+      notificationAccess = Boolean(await nativeListener.isNotificationAccessGranted());
+    }
+    if (nativeListener?.isBatteryOptimizationIgnored) {
+      batteryOptimizationIgnored = Boolean(await nativeListener.isBatteryOptimizationIgnored());
+    }
+    if (PermissionsAndroid.PERMISSIONS.READ_SMS) {
+      smsAccess = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.READ_SMS);
+    }
+  } catch {
+    // ignore check errors
+  }
+
+  return {
+    supported: true,
+    notificationAccess,
+    smsAccess,
+    batteryOptimizationIgnored,
+  };
+};
+
 export const openBackgroundOptimizationSettings = async () => {
   if (Platform.OS !== 'android') return false;
   try {
+    const nativeListener = NativeModules?.KoshNotificationListener;
+    if (nativeListener?.openBatteryOptimizationSettings) {
+      return Boolean(await nativeListener.openBatteryOptimizationSettings());
+    }
     await Linking.sendIntent('android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS');
     return true;
   } catch {
@@ -447,6 +533,10 @@ export const openBackgroundOptimizationSettings = async () => {
 export const openNotificationAccessSettings = async () => {
   if (Platform.OS !== 'android') return false;
   try {
+    const nativeListener = NativeModules?.KoshNotificationListener;
+    if (nativeListener?.openNotificationAccessSettings) {
+      return Boolean(await nativeListener.openNotificationAccessSettings());
+    }
     await Linking.sendIntent('android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS');
     return true;
   } catch {
@@ -551,14 +641,35 @@ const isExistingDuplicate = (parsed, existingExpenses = [], existingIncomes = []
       return true;
     }
 
+    // If both messages carry a distinct referenceId or merchant, they are separate transactions
+    if (parsed.referenceId && item.note && /\bref\b|\butr\b/i.test(String(item.note))) {
+      return false;
+    }
+
     const itemMs = item.date ? new Date(item.date).getTime() : 0;
-    return Math.abs(itemMs - targetMs) <= 2 * 60 * 1000;
+    if (Math.abs(itemMs - targetMs) > 2 * 60 * 1000) return false;
+
+    if (parsed.merchant && item.note) {
+      const noteLower = String(item.note).toLowerCase();
+      const merLower = parsed.merchant.toLowerCase();
+      if (!noteLower.includes(merLower)) return false;
+    }
+
+    return true;
   });
 };
 
-export const processMessagesBatch = async (messages = [], options = {}) => {
-  const userId = getUserId(options.userId || null);
-  const settings = options.settings || (await getAutoTrackSettings(userId));
+let syncMutex = Promise.resolve();
+const runSerialized = (fn) => {
+  const next = syncMutex.then(fn, fn);
+  syncMutex = next.catch(() => {});
+  return next;
+};
+
+export const processMessagesBatch = (messages = [], options = {}) =>
+  runSerialized(async () => {
+    const userId = getUserId(options.userId || null);
+    const settings = options.settings || (await getAutoTrackSettings(userId));
 
   if (!Array.isArray(messages) || messages.length === 0) {
     return {
@@ -695,15 +806,15 @@ export const processMessagesBatch = async (messages = [], options = {}) => {
     userId
   );
 
-  return {
-    success: true,
-    addedExpenses,
-    addedCredits,
-    skippedDuplicates,
-    ignored,
-    syncedAtMs,
-  };
-};
+    return {
+      success: true,
+      addedExpenses,
+      addedCredits,
+      skippedDuplicates,
+      ignored,
+      syncedAtMs,
+    };
+  });
 
 // ============ LIVE NOTIFICATION HANDLER ============
 export const processIncomingNotification = async (notification, options = {}) => {
@@ -801,6 +912,25 @@ let activeListenerSubscription = null;
 export const startContinuousBackgroundListener = async () => {
   if (Platform.OS !== 'android') return { active: false };
   try {
+    const userId = auth.currentUser?.uid;
+    if (userId) {
+      const settings = await getAutoTrackSettings(userId);
+      if (!settings.enabled) {
+        return { active: false };
+      }
+    }
+
+    if (!activeListenerSubscription && DeviceEventEmitter?.addListener) {
+      activeListenerSubscription = DeviceEventEmitter.addListener(
+        'KoshAutoTrackNotification',
+        (event) => {
+          if (event) {
+            processIncomingNotification(event);
+          }
+        }
+      );
+    }
+
     const listenerModule = NativeModules?.KoshNotificationListener;
     if (listenerModule?.startListening) {
       await listenerModule.startListening();
