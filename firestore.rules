@@ -79,6 +79,16 @@ service cloud.firestore {
     //   - name (string), type (string), currency (string), exchangeRate (number),
     //     investedAmount (number), currentValue (number), isActive (bool), etc.
     //
+    // Collection: users/{userId}/insurances/{insuranceId}
+    //   - type ('health'|'term'|'car'), typeName (string), name (string),
+    //     insurer (string), policyNumber (string), sumInsured (number >= 0),
+    //     premiumAmount (number >= 0), frequency ('yearly'|'half_yearly'|'quarterly'|'monthly'|'one_time'),
+    //     startDate (string), nextDueDate (string), coveredMembers (string),
+    //     nomineeName (string), coverTillAge (number|null), vehicleNumber (string),
+    //     idvAmount (number|null), ncbPercent (number|null), note (string),
+    //     paymentHistory (list <= 500), isActive (bool), createdAt (timestamp, immutable),
+    //     updatedAt (timestamp)
+    //
     // Collection: users/{userId}/emis/{emiId}
     //   - name (string), monthlyAmount (number), totalMonths (number),
     //     completedMonths (number), totalAmount (number), status (string), isActive (bool), etc.
@@ -91,7 +101,7 @@ service cloud.firestore {
     //     coAdminId (string|null), memberCount (number 1..6), members (list <= 6),
     //     createdAt (timestamp, immutable), updatedAt (timestamp)
     //
-    // Subcollections: families/{familyId}/{expenses|templates|budgets|budgetAlerts}/{docId}
+    // Subcollections: families/{familyId}/{expenses|templates|budgets|budgetAlerts|insurances}/{docId}
     //
     // ===============================================================
 
@@ -109,6 +119,10 @@ service cloud.firestore {
 
     function hasRequiredFields(fields) {
       return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
     }
 
     function validStringLength(field, minLen, maxLen) {
@@ -339,6 +353,40 @@ service cloud.firestore {
         isValidOptionalList('transactions', 500);
     }
 
+    function isValidInsurance(data) {
+      return hasOnlyAllowedFields([
+          'type', 'typeName', 'name', 'insurer', 'policyNumber',
+          'sumInsured', 'premiumAmount', 'frequency', 'startDate', 'nextDueDate',
+          'coveredMembers', 'nomineeName', 'coverTillAge', 'vehicleNumber',
+          'idvAmount', 'ncbPercent', 'note', 'paymentHistory', 'isActive',
+          'familyId', 'addedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields(['type', 'name', 'sumInsured', 'premiumAmount', 'frequency']) &&
+        data.type in ['health', 'term', 'car'] &&
+        isValidOptionalString('typeName', 1, 60) &&
+        validStringLength('name', 1, 120) &&
+        isValidOptionalString('insurer', 0, 100) &&
+        isValidOptionalString('policyNumber', 0, 64) &&
+        data.sumInsured is number && data.sumInsured >= 0 &&
+        data.premiumAmount is number && data.premiumAmount >= 0 &&
+        data.frequency in ['yearly', 'half_yearly', 'quarterly', 'monthly', 'one_time'] &&
+        isValidOptionalString('startDate', 0, 64) &&
+        isValidOptionalString('nextDueDate', 0, 64) &&
+        isValidOptionalString('coveredMembers', 0, 200) &&
+        isValidOptionalString('nomineeName', 0, 100) &&
+        (!('coverTillAge' in data) || data.coverTillAge == null || (data.coverTillAge is number && data.coverTillAge >= 0 && data.coverTillAge <= 150)) &&
+        isValidOptionalString('vehicleNumber', 0, 32) &&
+        (!('idvAmount' in data) || data.idvAmount == null || (data.idvAmount is number && data.idvAmount >= 0)) &&
+        (!('ncbPercent' in data) || data.ncbPercent == null || (data.ncbPercent is number && data.ncbPercent >= 0 && data.ncbPercent <= 100)) &&
+        isValidOptionalString('note', 0, 500) &&
+        isValidOptionalList('paymentHistory', 500) &&
+        isValidOptionalBool('isActive') &&
+        isValidOptionalString('familyId', 1, 128) &&
+        isValidOptionalString('addedBy', 1, 128) &&
+        (!('createdAt' in data) || data.createdAt is timestamp) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
     function isValidEmi(data) {
       return data.keys().size() <= 30 &&
         hasRequiredFields(['name', 'monthlyAmount', 'totalMonths', 'completedMonths', 'totalAmount', 'status', 'isActive']) &&
@@ -465,6 +513,21 @@ service cloud.firestore {
         allow delete: if isOwner(userId);
       }
 
+      match /insurances/{insuranceId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          isValidInsurance(request.resource.data) &&
+          !('familyId' in request.resource.data) &&
+          !('addedBy' in request.resource.data) &&
+          request.resource.data.createdAt is timestamp;
+        allow update: if isOwner(userId) &&
+          isValidInsurance(request.resource.data) &&
+          createdAtUnchanged() &&
+          !('familyId' in request.resource.data) &&
+          !('addedBy' in request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+
       match /emis/{emiId} {
         allow read: if isOwner(userId);
         allow create: if isOwner(userId) && isValidEmi(request.resource.data);
@@ -520,6 +583,19 @@ service cloud.firestore {
       match /budgetAlerts/{alertId} {
         allow read: if isFamilySubcollectionMember(familyId);
         allow create, update: if isFamilySubcollectionMember(familyId) && isValidFamilySubdoc(request.resource.data);
+        allow delete: if isFamilySubcollectionMember(familyId);
+      }
+
+      match /insurances/{insuranceId} {
+        allow read: if isFamilySubcollectionMember(familyId);
+        allow create: if isFamilySubcollectionMember(familyId) &&
+          isValidInsurance(request.resource.data) &&
+          request.resource.data.familyId == familyId &&
+          request.resource.data.addedBy == request.auth.uid &&
+          request.resource.data.createdAt is timestamp;
+        allow update: if isFamilySubcollectionMember(familyId) &&
+          isValidInsurance(request.resource.data) &&
+          areImmutableFieldsUnchanged(['familyId', 'addedBy', 'createdAt']);
         allow delete: if isFamilySubcollectionMember(familyId);
       }
     }
