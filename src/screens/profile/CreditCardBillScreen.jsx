@@ -550,7 +550,7 @@ const CreditCardBillScreen = ({ navigation }) => {
                 </Text>
                 <TouchableOpacity
                   style={styles.emptyBtn}
-                  onPress={() => navigation.navigate('Accounts')}
+                  onPress={() => navigation.navigate('Wealth', { screen: 'AddAccount' })}
                 >
                   <LinearGradient
                     colors={['#134E4A', '#0F766E']}

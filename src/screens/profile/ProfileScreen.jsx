@@ -16,6 +16,7 @@ import {
 import { AppAlert as Alert } from "../../components/ui/AppAlert";
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ScreenHeader from '../../components/ui/ScreenHeader';
+import ProComingSoonModal from '../../components/ui/ProComingSoonModal';
 import SurfaceCard from '../../components/ui/SurfaceCard';
 import { LinearGradient } from 'expo-linear-gradient';
 import { getAccounts } from '../../services/accountService';
@@ -79,6 +80,7 @@ const menuSections = [
 const ProfileScreen = ({ navigation }) => {
   const [loggingOut, setLoggingOut] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
+  const [showProModal, setShowProModal] = useState(false);
   const [showHelpModal, setShowHelpModal] = useState(false);
   const [editName, setEditName] = useState('');
   const [editPhone, setEditPhone] = useState('');
@@ -342,7 +344,7 @@ const ProfileScreen = ({ navigation }) => {
         </View>
 
         {/* Subtle KOSH Pro Banner */}
-        <SurfaceCard style={styles.premiumCard} onPress={() => {}}>
+        <SurfaceCard style={styles.premiumCard} onPress={() => setShowProModal(true)}>
           <View style={styles.premiumRow}>
             <View style={styles.premiumIconContainer}>
               <Ionicons name="sparkles-outline" size={20} color={Theme.colors.primary} />
@@ -410,6 +412,11 @@ const ProfileScreen = ({ navigation }) => {
         </View>
         <View style={{ height: 40 }} />
       </ScrollView>
+
+      <ProComingSoonModal
+        visible={showProModal}
+        onClose={() => setShowProModal(false)}
+      />
 
       {/* Edit Account Details Modal */}
       <Modal
