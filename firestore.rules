@@ -309,20 +309,20 @@ service cloud.firestore {
 
     function isValidInvestment(data) {
       return data.keys().size() <= 40 &&
-        hasRequiredFields(['name', 'type', 'currency', 'exchangeRate', 'investedAmount', 'currentValue', 'isActive']) &&
+        hasRequiredFields(['name', 'type', 'investedAmount', 'currentValue']) &&
         validStringLength('name', 1, 120) &&
         validStringLength('type', 1, 50) &&
         isValidOptionalString('typeName', 0, 60) &&
         isValidOptionalString('typeIcon', 0, 32) &&
         isValidOptionalString('platform', 0, 100) &&
-        validStringLength('currency', 1, 10) &&
-        data.exchangeRate is number && data.exchangeRate > 0 &&
+        isValidOptionalString('currency', 1, 10) &&
+        (!('exchangeRate' in data) || data.exchangeRate == null || (data.exchangeRate is number && data.exchangeRate > 0)) &&
         data.investedAmount is number && data.investedAmount >= 0 &&
         data.currentValue is number && data.currentValue >= 0 &&
         isValidOptionalNumber('interestRate') &&
         (isValidOptionalString('startDate', 0, 64) || data.startDate is timestamp) &&
         isValidOptionalString('note', 0, 500) &&
-        data.isActive is bool &&
+        isValidOptionalBool('isActive') &&
         isValidOptionalNumber('sipAmount') &&
         isValidOptionalNumber('sipDate') &&
         isValidOptionalList('sipHistory', 500) &&
@@ -332,7 +332,7 @@ service cloud.firestore {
         isValidOptionalNumber('rdPaymentDate') &&
         isValidOptionalList('rdPaymentHistory', 500) &&
         isValidOptionalNumber('maturityAmount') &&
-        isValidOptionalString('maturityDate', 0, 64) &&
+        (isValidOptionalString('maturityDate', 0, 64) || data.maturityDate is timestamp) &&
         isValidOptionalString('paidFromAccountId', 0, 128) &&
         isValidOptionalBool('autoMaturityCredit') &&
         isValidOptionalBool('maturityCredited') &&
