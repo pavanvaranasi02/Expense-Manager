@@ -63,7 +63,7 @@ export async function load(url, context, nextLoad) {
       source: `
         export const Platform = { OS: 'android', Version: 34 };
         export const NativeModules = {};
-        export const PermissionsAndroid = { PERMISSIONS: {}, RESULTS: { GRANTED: 'granted' }, request: async () => 'granted', requestMultiple: async () => ({}) };
+        export const PermissionsAndroid = { PERMISSIONS: {}, RESULTS: { GRANTED: 'granted' }, check: async () => true, request: async () => 'granted', requestMultiple: async () => ({}) };
         export const Linking = { sendIntent: async () => {}, openSettings: async () => {} };
         export const DeviceEventEmitter = { addListener: () => ({ remove: () => {} }) };
       `,

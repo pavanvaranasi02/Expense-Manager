@@ -3,6 +3,7 @@ import { DeviceEventEmitter, Linking, NativeModules, PermissionsAndroid, Platfor
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db } from '../config/firebase';
 import { getAccounts } from './accountService';
+import { logUserAction } from './activityLogService';
 import { addExpense, getExpenses } from './expenseService';
 import { toPaise } from './financialCalculationService';
 import { addIncome, getIncomes } from './incomeService';
@@ -89,6 +90,31 @@ export const updateAutoTrackSettings = async (patch, explicitUserId = null) => {
       );
     }
 
+    const flagChanged = ['enabled', 'backgroundRunning', 'autoAddExpenses', 'autoAddCredits'].some(
+      (k) => k in patch && patch[k] !== current[k]
+    );
+    if (flagChanged) {
+      logUserAction({
+        action: 'AUTO_TRACK_SETTINGS',
+        entity: 'auto_track',
+        summary: `Auto-track settings updated (enabled=${updated.enabled}, bg=${updated.backgroundRunning})`,
+        previousState: {
+          enabled: current.enabled,
+          backgroundRunning: current.backgroundRunning,
+          autoAddExpenses: current.autoAddExpenses,
+          autoAddCredits: current.autoAddCredits,
+        },
+        nextState: {
+          enabled: updated.enabled,
+          backgroundRunning: updated.backgroundRunning,
+          autoAddExpenses: updated.autoAddExpenses,
+          autoAddCredits: updated.autoAddCredits,
+        },
+        source: 'auto_track',
+        explicitUserId: userId,
+      });
+    }
+
     return { success: true, settings: updated };
   } catch (error) {
     console.log('❌ Update auto-track settings error:', error);
@@ -155,7 +181,7 @@ export const buildTransactionFingerprint = (parsed, message = {}) => {
 };
 
 // ============ MESSAGE / NOTIFICATION PARSER ============
-const OTP_OR_NON_TXN_REGEX = /\b(otp|one time password|verification code|do not share|login code|request for|declined|failed|unsuccessful|insufficient funds|balance is|available bal(?:ance)? is|avl bal(?:ance)? is)\b/i;
+const OTP_OR_NON_TXN_REGEX = /\b(otp|one time password|verification code|do not share|login code|request for|declined|failed|unsuccessful|insufficient funds|payment reminder|due date|minimum due)\b/i;
 
 const DEBIT_PATTERNS = [
   /\b(debited|spent|paid|withdrawn|deducted|charged|purchase|sent|transferred to|autopay|dr\.?)\b/i,
@@ -305,10 +331,11 @@ export const parseTransactionMessage = (message, accounts = []) => {
     kind = creditIdx !== -1 && (debitIdx === -1 || creditIdx < debitIdx) ? 'income' : 'expense';
   }
 
-  // Extract amount
+  // Extract amount (strip trailing available-balance clause so balance isn't matched)
+  const textWithoutBalance = combined.replace(/\b(?:avl|available|clear|ledger|current)\s*bal(?:ance)?\b[\s\S]*$/i, '');
   let amount = null;
   for (const pat of AMOUNT_PATTERNS) {
-    const match = combined.match(pat);
+    const match = (textWithoutBalance || combined).match(pat);
     if (match && match[1]) {
       const num = parseFloat(match[1].replace(/,/g, ''));
       if (Number.isFinite(num) && num > 0) {
@@ -808,6 +835,7 @@ export const processMessagesBatch = (messages = [], options = {}) =>
 
     return {
       success: true,
+      scannedMessages: sorted.length,
       addedExpenses,
       addedCredits,
       skippedDuplicates,
@@ -824,7 +852,23 @@ export const processIncomingNotification = async (notification, options = {}) =>
     if (!settings.enabled) {
       return { success: true, disabled: true };
     }
-    return await processMessagesBatch([notification], { ...options, userId, settings });
+    const res = await processMessagesBatch([notification], { ...options, userId, settings });
+    if ((res?.addedExpenses || 0) > 0 || (res?.addedCredits || 0) > 0) {
+      logUserAction({
+        action: 'AUTO_TRACK_LIVE',
+        entity: 'auto_track',
+        summary: `Live capture: +${res.addedExpenses || 0} exp, +${res.addedCredits || 0} cr`,
+        nextState: {
+          source: notification?.source || 'notification',
+          addedExpenses: res.addedExpenses || 0,
+          addedCredits: res.addedCredits || 0,
+          skippedDuplicates: res.skippedDuplicates || 0,
+        },
+        source: 'auto_track',
+        explicitUserId: userId,
+      });
+    }
+    return res;
   } catch (error) {
     console.log('❌ Process incoming notification error:', error);
     return { success: false, error: error.message };
@@ -865,6 +909,25 @@ export const syncMissedMessagesOnResume = async (options = {}) => {
       // ignore
     }
 
+    if ((result?.scannedMessages || 0) > 0 || options.manual) {
+      logUserAction({
+        action: 'AUTO_TRACK_RESUME_SYNC',
+        entity: 'auto_track',
+        summary: `Resume sync: scanned ${result?.scannedMessages || 0}, +${result?.addedExpenses || 0} exp, +${result?.addedCredits || 0} cr, ${result?.skippedDuplicates || 0} dupes, ${result?.ignored || 0} ignored`,
+        nextState: {
+          startMs,
+          endMs: nowMs,
+          scannedMessages: result?.scannedMessages || 0,
+          addedExpenses: result?.addedExpenses || 0,
+          addedCredits: result?.addedCredits || 0,
+          skippedDuplicates: result?.skippedDuplicates || 0,
+          ignored: result?.ignored || 0,
+        },
+        source: 'auto_track',
+        explicitUserId: userId,
+      });
+    }
+
     return result;
   } catch (error) {
     console.log('❌ Recovery sync error:', error);
@@ -884,14 +947,25 @@ export const syncMessagesInDateRange = async (startDate, endDate, options = {}) 
     }
 
     const settings = await getAutoTrackSettings(userId);
-    const nativeMessages = await fetchNativeMessagesInRange(startMs, endMs);
     const extraMessages = Array.isArray(options.messages) ? options.messages : [];
+
+    // On Android, ensure READ_SMS is requested when syncing historical range without pasted text
+    let smsPermissionMissing = false;
+    if (Platform.OS === 'android' && extraMessages.length === 0 && PermissionsAndroid.PERMISSIONS.READ_SMS) {
+      const hasSms = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.READ_SMS);
+      if (!hasSms) {
+        const permRes = await requestBackgroundAndNotificationPermissions();
+        smsPermissionMissing = !permRes.smsPermission;
+      }
+    }
+
+    const nativeMessages = await fetchNativeMessagesInRange(startMs, endMs);
     const inRangeExtras = extraMessages.filter((m) => {
       const ts = Number(m.timestamp) || new Date(m.date || 0).getTime() || startMs;
       return ts >= startMs && ts <= endMs;
     });
 
-    return await processMessagesBatch([...nativeMessages, ...inRangeExtras], {
+    const batchRes = await processMessagesBatch([...nativeMessages, ...inRangeExtras], {
       ...options,
       userId,
       settings: {
@@ -900,6 +974,33 @@ export const syncMessagesInDateRange = async (startDate, endDate, options = {}) 
         autoAddCredits: options.autoAddCredits ?? settings.autoAddCredits,
       },
     });
+    const finalRes = {
+      ...batchRes,
+      smsPermissionMissing: smsPermissionMissing && nativeMessages.length === 0,
+    };
+
+    logUserAction({
+      action: finalRes.smsPermissionMissing ? 'AUTO_TRACK_PERMISSION_MISSING' : 'AUTO_TRACK_RANGE_SYNC',
+      entity: 'auto_track',
+      summary: finalRes.smsPermissionMissing
+        ? 'Date-range sync blocked: READ_SMS permission not granted'
+        : `Date-range sync (${extraMessages.length > 0 ? 'paste' : 'device'}): scanned ${finalRes.scannedMessages || 0}, +${finalRes.addedExpenses || 0} exp, +${finalRes.addedCredits || 0} cr, ${finalRes.skippedDuplicates || 0} dupes, ${finalRes.ignored || 0} ignored`,
+      nextState: {
+        mode: extraMessages.length > 0 ? 'paste' : 'device',
+        startMs,
+        endMs,
+        scannedMessages: finalRes.scannedMessages || 0,
+        addedExpenses: finalRes.addedExpenses || 0,
+        addedCredits: finalRes.addedCredits || 0,
+        skippedDuplicates: finalRes.skippedDuplicates || 0,
+        ignored: finalRes.ignored || 0,
+        smsPermissionMissing: finalRes.smsPermissionMissing,
+      },
+      source: 'auto_track',
+      explicitUserId: userId,
+    });
+
+    return finalRes;
   } catch (error) {
     console.log('❌ Date range sync error:', error);
     return { success: false, error: error.message };

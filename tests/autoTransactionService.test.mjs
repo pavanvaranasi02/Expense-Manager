@@ -149,4 +149,19 @@ test.describe('Auto Expense & Credit Transaction Service', () => {
     assert.equal(res.addedExpenses, 2);
     assert.equal(res.skippedDuplicates, 0);
   });
+
+  test('6. Parses bank SMS that include available balance suffix without dropping or picking balance', () => {
+    const parsed = parseTransactionMessage(
+      {
+        body: 'Rs.480.00 debited from A/c XX1234 at Swiggy on 05-12-26 Ref 654321987. Avl bal is Rs.42,500.75.',
+        timestamp: new Date('2026-12-05T10:00:00Z').getTime(),
+      },
+      ACCOUNTS
+    );
+    assert.ok(parsed);
+    assert.equal(parsed.kind, 'expense');
+    assert.equal(parsed.amount, 480);
+    assert.equal(parsed.accountId, 'acc_hdfc');
+    assert.equal(parsed.referenceId, '654321987');
+  });
 });

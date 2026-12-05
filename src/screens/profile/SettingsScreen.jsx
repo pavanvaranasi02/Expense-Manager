@@ -258,7 +258,7 @@ const SettingsScreen = ({ navigation }) => {
       if (res?.success) {
         Alert.alert(
           "Sync Complete",
-          `Added ${res.addedExpenses || 0} expense(s) and ${res.addedCredits || 0} credit(s).\nSkipped ${res.skippedDuplicates || 0} duplicate(s).`
+          `Scanned ${res.scannedMessages || 0} message(s).\nAdded ${res.addedExpenses || 0} expense(s) and ${res.addedCredits || 0} credit(s).\nSkipped ${res.skippedDuplicates || 0} duplicate(s).`
         );
       } else {
         Alert.alert("Sync Failed", res?.error || "Could not sync missed messages.");
@@ -279,13 +279,27 @@ const SettingsScreen = ({ navigation }) => {
       const res = await syncMessagesInDateRange(rangeStartDate, rangeEndDate, {
         messages: extraMessages,
       });
-      const updated = await getAutoTrackSettings();
+      const [updated, perms] = await Promise.all([
+        getAutoTrackSettings(),
+        getAutoTrackPermissionStatus(),
+      ]);
       setAutoTrackSettings(updated);
-      if (res?.success) {
+      setPermStatus(perms);
+
+      if (res?.smsPermissionMissing) {
+        Alert.alert(
+          "SMS Permission Required",
+          "To scan past SMS in a date range, allow SMS permission for KOSH (if greyed out, enable 'Allow restricted settings' in Android App Info first), or use Paste SMS.",
+          [
+            { text: "Cancel", style: "cancel" },
+            { text: "Open App Settings", onPress: () => Linking.openSettings() },
+          ]
+        );
+      } else if (res?.success) {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         Alert.alert(
           "Past Range Synced",
-          `Added ${res.addedExpenses || 0} expense(s) and ${res.addedCredits || 0} credit(s).\nSkipped ${res.skippedDuplicates || 0} duplicate(s).`
+          `Scanned ${res.scannedMessages || 0} message(s).\nAdded ${res.addedExpenses || 0} expense(s) and ${res.addedCredits || 0} credit(s).\nSkipped ${res.skippedDuplicates || 0} duplicate(s).`
         );
       } else {
         Alert.alert("Sync Failed", res?.error || "Could not sync date range.");
