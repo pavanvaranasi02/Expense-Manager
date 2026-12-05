@@ -2,7 +2,7 @@ export default {
   expo: {
     name: "KOSH",
     slug: "kosh",
-    version: "1.5.8-beta",
+    version: "1.5.9-beta",
     orientation: "portrait",
     userInterfaceStyle: "automatic",
     icon: "./assets/kosh-icon.png",
@@ -16,7 +16,7 @@ export default {
     ios: {
       supportsTablet: false,
       bundleIdentifier: "com.pavan.kosh",
-      buildNumber: "1.5.8",
+      buildNumber: "1.5.9",
       infoPlist: {
         NSFaceIDUsageDescription: "KOSH uses Face ID to lock and protect your financial data."
       }
@@ -27,7 +27,7 @@ export default {
         backgroundColor: "#0F3D3A"
       },
       package: "com.pavan.kosh",
-      versionCode: 28
+      versionCode: 29
     },
     plugins: [
       "expo-secure-store",
