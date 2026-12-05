@@ -14,6 +14,12 @@ import { AppAlert as Alert } from "../../components/ui/AppAlert";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 import { auth } from "../../config/firebase";
+import {
+  authenticateWithBiometrics,
+  getAppLockEnabled,
+  getBiometricCapability,
+  setAppLockEnabled,
+} from "../../services/appLockService";
 import { updateUserProfile } from "../../services/authService";
 import {
   DEFAULT_AUTO_TRACK_SETTINGS,
@@ -101,6 +107,43 @@ const SettingsScreen = ({ navigation }) => {
     setNotificationSettings(updated);
     await updateNotificationPreferences(updated);
     await saveToFirebase("notificationSettings", updated);
+  };
+
+  // App Lock State (Face ID / Fingerprint / Passcode)
+  const [appLockEnabled, setAppLockState] = useState(false);
+  const [biometricLabel, setBiometricLabel] = useState("Face ID / Fingerprint");
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([getAppLockEnabled(), getBiometricCapability()]).then(
+      ([enabled, cap]) => {
+        if (!active) return;
+        setAppLockState(enabled);
+        if (cap?.label) setBiometricLabel(cap.label);
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleAppLockToggle = async (val) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (!val) {
+      await setAppLockEnabled(false);
+      setAppLockState(false);
+      return;
+    }
+    const res = await authenticateWithBiometrics(`Confirm ${biometricLabel} to enable App Lock`);
+    if (res.success) {
+      await setAppLockEnabled(true);
+      setAppLockState(true);
+    } else {
+      Alert.alert(
+        "App Lock Not Enabled",
+        "Authentication was cancelled or no Face ID, Fingerprint, or device passcode is configured."
+      );
+    }
   };
 
   // Auto Expense & Credit Tracking Summary
@@ -336,6 +379,30 @@ const SettingsScreen = ({ navigation }) => {
               </Text>
             </View>
           )}
+        </View>
+
+        {/* Security & App Lock */}
+        <View style={styles.sectionHeader}>
+          <View style={[styles.sectionIcon, { backgroundColor: Theme.colors.primaryLight }]}>
+            <Ionicons name="lock-closed" size={16} color={Theme.colors.primary} />
+          </View>
+          <Text style={styles.sectionTitle}>SECURITY</Text>
+        </View>
+
+        <View style={styles.card}>
+          <View style={styles.switchRow}>
+            <View style={{ flex: 1, paddingRight: 10 }}>
+              <Text style={styles.settingLabel}>App Lock ({biometricLabel})</Text>
+              <Text style={styles.settingSubLabel}>
+                Require Face ID, Fingerprint, or device passcode when opening KOSH
+              </Text>
+            </View>
+            <ModernToggle
+              value={appLockEnabled}
+              onValueChange={handleAppLockToggle}
+              activeColor={Theme.colors.primary}
+            />
+          </View>
         </View>
 
         {/* Portfolio Settings */}

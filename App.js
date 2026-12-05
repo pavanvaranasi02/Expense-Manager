@@ -14,11 +14,17 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import 'react-native-url-polyfill/auto';
 import { AppAlertHost } from './src/components/ui/AppAlert';
+import AppLockOverlay from './src/components/ui/AppLockOverlay';
 import OfflineBanner from './src/components/OfflineBanner';
 import UpdateModal from './src/components/UpdateModal';
 import useNetworkSync from './src/hooks/useNetworkSync';
 import AppNavigator from './src/navigation/AppNavigator';
 import { initStateLoggers } from './src/services/activityLogService';
+import {
+  authenticateWithBiometrics,
+  getAppLockEnabled,
+  getBiometricCapability,
+} from './src/services/appLockService';
 import { initErrorLogger } from './src/services/errorLogService';
 import {
   startContinuousBackgroundListener,
@@ -53,13 +59,26 @@ function App() {
   });
   const [updateInfo, setUpdateInfo] = useState(null);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
+  const [isAppLocked, setIsAppLocked] = useState(false);
+  const [biometricLabel, setBiometricLabel] = useState('Face ID / Fingerprint');
 
   useEffect(() => {
     initErrorLogger();
     const stopLoggers = initStateLoggers();
 
     let mounted = true;
+    let wasBackgrounded = false;
+
     (async () => {
+      const [lockEnabled, cap] = await Promise.all([
+        getAppLockEnabled(),
+        getBiometricCapability(),
+      ]);
+      if (mounted) {
+        if (cap?.label) setBiometricLabel(cap.label);
+        if (lockEnabled) setIsAppLocked(true);
+      }
+
       const result = await checkForGitHubUpdates();
       if (mounted && result?.success && result?.hasUpdate) {
         setUpdateInfo(result);
@@ -70,10 +89,20 @@ function App() {
       await startContinuousBackgroundListener();
     })();
 
-    const appStateSub = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'background' || nextState === 'inactive') {
+    const appStateSub = AppState.addEventListener('change', async (nextState) => {
+      if (nextState === 'background') {
+        wasBackgrounded = true;
+        refreshWidgetSnapshot();
+      } else if (nextState === 'inactive') {
         refreshWidgetSnapshot();
       } else if (nextState === 'active') {
+        if (wasBackgrounded) {
+          wasBackgrounded = false;
+          const lockEnabled = await getAppLockEnabled();
+          if (mounted && lockEnabled) {
+            setIsAppLocked(true);
+          }
+        }
         syncMissedMessagesOnResume();
         startContinuousBackgroundListener();
       }
@@ -84,6 +113,15 @@ function App() {
       appStateSub?.remove();
       stopLoggers();
     };
+  }, []);
+
+  const handleUnlockApp = useCallback(async () => {
+    const res = await authenticateWithBiometrics('Unlock KOSH');
+    if (res.success) {
+      setIsAppLocked(false);
+      return true;
+    }
+    return false;
   }, []);
 
   const onLayoutRootView = useCallback(() => {
@@ -109,6 +147,11 @@ function App() {
               visible={showUpdateModal}
               updateInfo={updateInfo}
               onClose={() => setShowUpdateModal(false)}
+            />
+            <AppLockOverlay
+              visible={isAppLocked}
+              label={biometricLabel}
+              onUnlock={handleUnlockApp}
             />
           </SafeAreaProvider>
         </View>

@@ -16,7 +16,10 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.pavan.kosh",
-      "buildNumber": "1.5.8"
+      "buildNumber": "1.5.8",
+      "infoPlist": {
+        "NSFaceIDUsageDescription": "KOSH uses Face ID to lock and protect your financial data."
+      }
     },
     "android": {
       "softwareKeyboardLayoutMode": "resize",
