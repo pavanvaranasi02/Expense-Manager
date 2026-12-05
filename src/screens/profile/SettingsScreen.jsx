@@ -214,8 +214,14 @@ const SettingsScreen = ({ navigation }) => {
             });
             await startContinuousBackgroundListener();
             if (Platform.OS === "android") {
-              await openNotificationAccessSettings();
-              await openBackgroundOptimizationSettings();
+              const status = await getAutoTrackPermissionStatus();
+              if (!status.notificationAccess) {
+                await openNotificationAccessSettings();
+              } else if (!status.batteryOptimizationIgnored) {
+                await openBackgroundOptimizationSettings();
+              }
+            } else {
+              await Linking.openSettings();
             }
           },
         },
@@ -728,17 +734,27 @@ const SettingsScreen = ({ navigation }) => {
               </View>
 
               {/* Permission Status + Quick Links + Missed Recovery */}
-              {Platform.OS === "android" && (
+              {Platform.OS === "android" ? (
                 <View style={[styles.autoRangeBox, styles.borderBottom, { paddingBottom: 10 }]}>
                   <Text style={styles.autoLastSyncText}>
                     Notif Access: {permStatus.notificationAccess ? "Granted" : "Required"} • SMS Read: {permStatus.smsAccess ? "Granted" : "Optional"} • Battery: {permStatus.batteryOptimizationIgnored ? "Unrestricted" : "Optimized"}
+                  </Text>
+                </View>
+              ) : (
+                <View style={[styles.autoRangeBox, styles.borderBottom, { paddingBottom: 10 }]}>
+                  <Text style={styles.autoLastSyncText}>
+                    {"iOS does not allow reading bank SMS or other apps' notifications in the background. Use Paste SMS below to import transactions."}
                   </Text>
                 </View>
               )}
               <View style={[styles.autoActionRow, styles.borderBottom]}>
                 <TouchableOpacity
                   style={styles.autoSecondaryBtn}
-                  onPress={openNotificationAccessSettings}
+                  onPress={() =>
+                    Platform.OS === "android"
+                      ? openNotificationAccessSettings()
+                      : Linking.openSettings()
+                  }
                 >
                   <Ionicons
                     name={permStatus.notificationAccess ? "checkmark-circle" : "notifications-outline"}
@@ -746,9 +762,28 @@ const SettingsScreen = ({ navigation }) => {
                     color={permStatus.notificationAccess ? "#10B981" : Theme.colors.primary}
                   />
                   <Text style={styles.autoSecondaryBtnText}>
-                    {permStatus.notificationAccess ? "Notif Access On" : "Notification Access"}
+                    {Platform.OS === "android"
+                      ? permStatus.notificationAccess
+                        ? "Notif Access On"
+                        : "Notification Access"
+                      : "App Settings"}
                   </Text>
                 </TouchableOpacity>
+                {Platform.OS === "android" && (
+                  <TouchableOpacity
+                    style={styles.autoSecondaryBtn}
+                    onPress={openBackgroundOptimizationSettings}
+                  >
+                    <Ionicons
+                      name={permStatus.batteryOptimizationIgnored ? "checkmark-circle" : "battery-charging-outline"}
+                      size={15}
+                      color={permStatus.batteryOptimizationIgnored ? "#10B981" : Theme.colors.primary}
+                    />
+                    <Text style={styles.autoSecondaryBtnText}>
+                      {permStatus.batteryOptimizationIgnored ? "Battery Unrestricted" : "Battery Settings"}
+                    </Text>
+                  </TouchableOpacity>
+                )}
                 <TouchableOpacity
                   style={styles.autoSecondaryBtn}
                   onPress={handleSyncMissedNow}
