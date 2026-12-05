@@ -19,6 +19,10 @@ import UpdateModal from './src/components/UpdateModal';
 import useNetworkSync from './src/hooks/useNetworkSync';
 import AppNavigator from './src/navigation/AppNavigator';
 import { initStateLoggers } from './src/services/activityLogService';
+import {
+  startContinuousBackgroundListener,
+  syncMissedMessagesOnResume,
+} from './src/services/autoTransactionService';
 import { checkForGitHubUpdates } from './src/services/updateService';
 import { refreshWidgetSnapshot } from './src/services/widgetService';
 
@@ -59,11 +63,17 @@ function App() {
         setUpdateInfo(result);
         setShowUpdateModal(true);
       }
+      // Recover any missed notifications/SMS since last checkpoint if background process was killed
+      await syncMissedMessagesOnResume();
+      await startContinuousBackgroundListener();
     })();
 
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'background' || nextState === 'inactive') {
         refreshWidgetSnapshot();
+      } else if (nextState === 'active') {
+        syncMissedMessagesOnResume();
+        startContinuousBackgroundListener();
       }
     });
 

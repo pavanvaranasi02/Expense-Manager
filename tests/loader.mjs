@@ -3,6 +3,8 @@ import { pathToFileURL } from 'node:url';
 const MOCKS = new Set([
   '@react-native-async-storage/async-storage',
   '@react-native-community/netinfo',
+  'react-native',
+  'zustand',
   'firebase/firestore',
   'firebase/auth',
   'firebase/app',
@@ -52,6 +54,40 @@ export async function load(url, context, nextLoad) {
       shortCircuit: true,
       format: 'module',
       source: `export default { fetch: async () => ({ isConnected: false, isInternetReachable: false }) };`,
+    };
+  }
+  if (url === 'file:///kosh-mock/react-native') {
+    return {
+      shortCircuit: true,
+      format: 'module',
+      source: `
+        export const Platform = { OS: 'android', Version: 34 };
+        export const NativeModules = {};
+        export const PermissionsAndroid = { PERMISSIONS: {}, RESULTS: { GRANTED: 'granted' }, request: async () => 'granted', requestMultiple: async () => ({}) };
+        export const Linking = { sendIntent: async () => {}, openSettings: async () => {} };
+        export const DeviceEventEmitter = { addListener: () => ({ remove: () => {} }) };
+      `,
+    };
+  }
+  if (url === 'file:///kosh-mock/zustand') {
+    return {
+      shortCircuit: true,
+      format: 'module',
+      source: `
+        export const create = (initializer) => {
+          let state;
+          const setState = (partial) => {
+            const next = typeof partial === 'function' ? partial(state) : partial;
+            state = { ...state, ...next };
+          };
+          const getState = () => state;
+          state = initializer(setState, getState);
+          const useStore = (selector) => (selector ? selector(state) : state);
+          useStore.getState = getState;
+          useStore.setState = setState;
+          return useStore;
+        };
+      `,
     };
   }
   if (url === 'file:///kosh-mock/config-firebase') {
