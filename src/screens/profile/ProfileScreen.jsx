@@ -62,6 +62,7 @@ const menuSections = [
   {
     title: 'APP & PREFERENCES',
     items: [
+      { id: 'autoTrack', icon: 'flash-outline', label: 'Auto Expense & Credit', screen: 'AutoTrackSettings', color: '#0F766E' },
       { id: 'family', icon: 'people-outline', label: 'Family & Shared Finances', color: '#134E4A' },
       { id: 'categories', icon: 'grid-outline', label: 'Categories', screen: 'ManageCategories', color: '#D97706' },
       { id: 'activityLogs', icon: 'document-text-outline', label: 'Activity & Audit Logs', screen: 'ActivityLogs', color: '#0F766E' },

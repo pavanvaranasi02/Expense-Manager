@@ -4,10 +4,11 @@ import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db } from '../config/firebase';
 import { getAccounts } from './accountService';
 import { logUserAction } from './activityLogService';
-import { addExpense, getExpenses } from './expenseService';
+import { addExpense, deleteExpense, getExpenses } from './expenseService';
 import { toPaise } from './financialCalculationService';
-import { addIncome, getIncomes } from './incomeService';
+import { addIncome, deleteIncome, getIncomes } from './incomeService';
 import { getLocalProfile, isLocalMode, saveLocalProfile } from './localStorageService';
+import { forgetIdempotencyKey } from './transactionValidation';
 
 const SETTINGS_KEY_PREFIX = 'kosh_auto_track_settings_';
 const PROCESSED_KEYS_PREFIX = 'kosh_auto_track_processed_';
@@ -20,6 +21,8 @@ export const DEFAULT_AUTO_TRACK_SETTINGS = {
   notificationAccessGranted: false,
   autoAddExpenses: true,
   autoAddCredits: true,
+  defaultAccountId: null,
+  defaultAccountName: '',
   lastSyncedAtMs: null,
   lastSyncSummary: null,
 };
@@ -183,6 +186,8 @@ export const buildTransactionFingerprint = (parsed, message = {}) => {
 // ============ MESSAGE / NOTIFICATION PARSER ============
 const OTP_OR_NON_TXN_REGEX = /\b(otp|one time password|verification code|do not share|login code|request for|declined|failed|unsuccessful|insufficient funds|payment reminder|due date|minimum due)\b/i;
 
+const FASTAG_OR_TOLL_REGEX = /\b(fastag|toll\s+paid|toll\s+plaza|bank\s+tag|netc|nhai)\b/i;
+
 const DEBIT_PATTERNS = [
   /\b(debited|spent|paid|withdrawn|deducted|charged|purchase|sent|transferred to|autopay|dr\.?)\b/i,
   /\bpaid\s+rs\.?/i,
@@ -285,7 +290,7 @@ const extractMerchant = (text) => {
   return '';
 };
 
-const matchAccount = (text, accountLast4, accounts = []) => {
+const matchAccount = (text, accountLast4, accounts = [], defaultAccountId = null) => {
   if (!Array.isArray(accounts) || accounts.length === 0) return null;
   const lower = text.toLowerCase();
 
@@ -304,10 +309,15 @@ const matchAccount = (text, accountLast4, accounts = []) => {
   });
   if (byBankOrName) return byBankOrName;
 
+  if (defaultAccountId) {
+    const byConfiguredDefault = accounts.find((acc) => acc.id === defaultAccountId);
+    if (byConfiguredDefault) return byConfiguredDefault;
+  }
+
   return accounts.find((acc) => acc.isDefault) || null;
 };
 
-export const parseTransactionMessage = (message, accounts = []) => {
+export const parseTransactionMessage = (message, accounts = [], options = {}) => {
   if (!message) return null;
   const title = String(message.title || message.sender || '').trim();
   const body = String(message.body || message.text || message.message || '').trim();
@@ -315,6 +325,7 @@ export const parseTransactionMessage = (message, accounts = []) => {
 
   if (!combined || combined.length < 8) return null;
   if (OTP_OR_NON_TXN_REGEX.test(combined)) return null;
+  if (FASTAG_OR_TOLL_REGEX.test(combined)) return null;
 
   // Determine direction (debit vs credit)
   const isDebit = DEBIT_PATTERNS.some((re) => re.test(combined));
@@ -332,7 +343,7 @@ export const parseTransactionMessage = (message, accounts = []) => {
   }
 
   // Extract amount (strip trailing available-balance clause so balance isn't matched)
-  const textWithoutBalance = combined.replace(/\b(?:avl|available|clear|ledger|current)\s*bal(?:ance)?\b[\s\S]*$/i, '');
+  const textWithoutBalance = combined.replace(/\b(?:avl|avbl|available|clear|ledger|current)\s*\.?\s*bal(?:ance)?\b[\s\S]*$/i, '');
   let amount = null;
   for (const pat of AMOUNT_PATTERNS) {
     const match = (textWithoutBalance || combined).match(pat);
@@ -375,7 +386,7 @@ export const parseTransactionMessage = (message, accounts = []) => {
   const dateIso = new Date(validMs).toISOString();
 
   const merchant = extractMerchant(combined);
-  const matchedAccount = matchAccount(combined, accountLast4, accounts);
+  const matchedAccount = matchAccount(combined, accountLast4, accounts, options.defaultAccountId);
   const isCardMessage = /\b(credit\s*card|cc\s*ending|card\s*(?:xx|ending))\b/i.test(combined);
   const isUpiMessage = /\bupi\b/i.test(combined);
 
@@ -733,7 +744,9 @@ export const processMessagesBatch = (messages = [], options = {}) =>
   });
 
   for (const msg of sorted) {
-    const parsed = parseTransactionMessage(msg, accounts);
+    const parsed = parseTransactionMessage(msg, accounts, {
+      defaultAccountId: settings.defaultAccountId || null,
+    });
     if (!parsed) {
       ignored++;
       continue;
@@ -1006,6 +1019,95 @@ export const syncMessagesInDateRange = async (startDate, endDate, options = {}) 
     return { success: false, error: error.message };
   }
 };
+
+// ============ CLEAR AUTO-TRACKED TRANSACTIONS IN DATE RANGE ============
+const isAutoTrackedRecord = (item) => {
+  if (!item) return false;
+  const key = String(item.idempotencyKey || '');
+  const note = String(item.note || '');
+  return key.startsWith('auto_') || note.startsWith('[Auto]');
+};
+
+export const clearAutoTransactionsInRange = (startDate, endDate, options = {}) =>
+  runSerialized(async () => {
+    try {
+      const userId = getUserId(options.userId || null);
+      const startMs = new Date(startDate).setHours(0, 0, 0, 0);
+      const endMs = new Date(endDate).setHours(23, 59, 59, 999);
+
+      if (Number.isNaN(startMs) || Number.isNaN(endMs) || startMs > endMs) {
+        return { success: false, error: 'Invalid date range selected.' };
+      }
+
+      const [processedMap, expRes, incRes] = await Promise.all([
+        loadProcessedMap(userId),
+        getExpenses(),
+        getIncomes(),
+      ]);
+
+      const expensesToDelete = (expRes?.expenses || []).filter((e) => {
+        if (!isAutoTrackedRecord(e)) return false;
+        const ts = e.date ? new Date(e.date).getTime() : 0;
+        return ts >= startMs && ts <= endMs;
+      });
+
+      const incomesToDelete = (incRes?.incomes || []).filter((i) => {
+        if (!isAutoTrackedRecord(i)) return false;
+        const ts = i.date ? new Date(i.date).getTime() : 0;
+        return ts >= startMs && ts <= endMs;
+      });
+
+      let deletedExpenses = 0;
+      let deletedCredits = 0;
+
+      for (const exp of expensesToDelete) {
+        const res = await deleteExpense(exp.id, exp);
+        if (res?.success) {
+          deletedExpenses++;
+          if (exp.idempotencyKey) {
+            delete processedMap[exp.idempotencyKey];
+            forgetIdempotencyKey(exp.idempotencyKey);
+          }
+        }
+      }
+
+      for (const inc of incomesToDelete) {
+        const res = await deleteIncome(inc.id, inc);
+        if (res?.success) {
+          deletedCredits++;
+          if (inc.idempotencyKey) {
+            delete processedMap[inc.idempotencyKey];
+            forgetIdempotencyKey(inc.idempotencyKey);
+          }
+        }
+      }
+
+      await saveProcessedMap(userId, processedMap);
+
+      logUserAction({
+        action: 'AUTO_TRACK_CLEAR',
+        entity: 'auto_track',
+        summary: `Cleared ${deletedExpenses} auto expense(s) and ${deletedCredits} auto credit(s) in range`,
+        nextState: {
+          startMs,
+          endMs,
+          deletedExpenses,
+          deletedCredits,
+        },
+        source: 'auto_track',
+        explicitUserId: userId,
+      });
+
+      return {
+        success: true,
+        deletedExpenses,
+        deletedCredits,
+      };
+    } catch (error) {
+      console.log('❌ Clear auto transactions error:', error);
+      return { success: false, error: error.message };
+    }
+  });
 
 // ============ LIVE LISTENER LIFECYCLE ============
 let activeListenerSubscription = null;

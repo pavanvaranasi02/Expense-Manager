@@ -45,6 +45,21 @@ service cloud.firestore {
     //   - createdAt: string | timestamp (required, immutable)
     //   - createdAtMs: number (required, immutable)
     //
+    // Collection: users/{userId}/error_logs/{logId}
+    // Fields (append-only diagnostic log):
+    //   - timestamp: string (required, 1..64 chars)
+    //   - userId: string (required, == userId)
+    //   - userEmail: string (required, 1..254 chars)
+    //   - screen: string (required, 1..80 chars)
+    //   - operation: string (required, 1..80 chars)
+    //   - message: string (required, 1..500 chars)
+    //   - stack: string (required, 0..1500 chars)
+    //   - isFatal: bool (required)
+    //   - appVersion: string (required, 1..64 chars)
+    //   - platform: string (required, 1..64 chars)
+    //   - extra: map (required, <= 20 keys)
+    //   - createdAt: timestamp (required)
+    //
     // Collection: users/{userId}/notifications/{notifId}
     // Fields:
     //   - title: string (required, 1..200 chars)
@@ -228,6 +243,31 @@ service cloud.firestore {
         isValidOptionalString('source', 1, 64) &&
         (!('previousState' in data) || data.previousState is map) &&
         (!('nextState' in data) || data.nextState is map);
+    }
+
+    function isValidErrorLog(data, userId) {
+      return hasOnlyAllowedFields([
+          'timestamp', 'userId', 'userEmail', 'screen', 'operation',
+          'message', 'stack', 'isFatal', 'appVersion', 'platform',
+          'extra', 'createdAt'
+        ]) &&
+        hasRequiredFields([
+          'timestamp', 'userId', 'userEmail', 'screen', 'operation',
+          'message', 'stack', 'isFatal', 'appVersion', 'platform',
+          'extra', 'createdAt'
+        ]) &&
+        validStringLength('timestamp', 1, 64) &&
+        data.userId is string && data.userId == userId && data.userId.size() <= 128 &&
+        validStringLength('userEmail', 1, 254) &&
+        validStringLength('screen', 1, 80) &&
+        validStringLength('operation', 1, 80) &&
+        validStringLength('message', 1, 500) &&
+        validStringLength('stack', 0, 1500) &&
+        data.isFatal is bool &&
+        validStringLength('appVersion', 1, 64) &&
+        validStringLength('platform', 1, 64) &&
+        data.extra is map && data.extra.keys().size() <= 20 &&
+        data.createdAt is timestamp;
     }
 
     function isValidNotification(data) {
@@ -458,6 +498,13 @@ service cloud.firestore {
           isValidActivityLog(request.resource.data, userId) &&
           areImmutableFieldsUnchanged(['id', 'userId', 'createdAt', 'createdAtMs']);
         allow delete: if isOwner(userId) && resource.data.userId == userId;
+      }
+
+      // 2b. Error Logs: Append-only diagnostic logs, strictly owner-only read & create
+      match /error_logs/{logId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidErrorLog(request.resource.data, userId);
+        allow update, delete: if false;
       }
 
       // 3. Notifications: Owner read/update/delete; any authenticated user can create

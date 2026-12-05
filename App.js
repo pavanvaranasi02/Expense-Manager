@@ -19,6 +19,7 @@ import UpdateModal from './src/components/UpdateModal';
 import useNetworkSync from './src/hooks/useNetworkSync';
 import AppNavigator from './src/navigation/AppNavigator';
 import { initStateLoggers } from './src/services/activityLogService';
+import { initErrorLogger } from './src/services/errorLogService';
 import {
   startContinuousBackgroundListener,
   syncMissedMessagesOnResume,
@@ -54,6 +55,7 @@ function App() {
   const [showUpdateModal, setShowUpdateModal] = useState(false);
 
   useEffect(() => {
+    initErrorLogger();
     const stopLoggers = initStateLoggers();
 
     let mounted = true;

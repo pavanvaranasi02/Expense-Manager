@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import KoshSplashScreen from '../components/Branding/KoshSplashScreen';
 import { auth } from '../config/firebase';
 import { getUserProfile } from '../services/authService';
+import { setActiveScreenName } from '../services/errorLogService';
 import useAuthStore from '../store/useAuthStore';
 
 import AuthNavigator from './AuthNavigator';
@@ -23,6 +24,7 @@ import SetBudgetScreen from '../screens/budget/SetBudgetScreen';
 import PortfolioScreen from '../screens/investments/PortfolioScreen';
 import ActivityLogsScreen from '../screens/profile/ActivityLogsScreen';
 import AddAccountScreen from '../screens/profile/AddAccountScreen';
+import AutoTrackSettingsScreen from '../screens/profile/AutoTrackSettingsScreen';
 import CreditCardBillScreen from '../screens/profile/CreditCardBillScreen';
 import ManageAccountsScreen from '../screens/profile/ManageAccountsScreen';
 import ManageCategoriesScreen from '../screens/profile/ManageCategoriesScreen';
@@ -44,6 +46,7 @@ const ProfileStack = () => (
     <ProfileStackNav.Screen name="ManageCategories" component={ManageCategoriesScreen} />
     <ProfileStackNav.Screen name="ActivityLogs" component={ActivityLogsScreen} />
     <ProfileStackNav.Screen name="Settings" component={SettingsScreen} />
+    <ProfileStackNav.Screen name="AutoTrackSettings" component={AutoTrackSettingsScreen} />
     {/* Compatibility routes in case any deep link or alert targets them via Profile */}
     <ProfileStackNav.Screen name="ManageAccounts" component={ManageAccountsScreen} />
     <ProfileStackNav.Screen name="AddAccount" component={AddAccountScreen} />
@@ -130,8 +133,20 @@ const AppNavigator = () => {
     return <KoshSplashScreen />;
   }
 
+  const getDeepestRouteName = (state) => {
+    if (!state || !Array.isArray(state.routes) || state.routes.length === 0) return null;
+    const route = state.routes[state.index ?? state.routes.length - 1];
+    if (route?.state) return getDeepestRouteName(route.state);
+    return route?.name || null;
+  };
+
   return (
-    <NavigationContainer>
+    <NavigationContainer
+      onStateChange={(state) => {
+        const routeName = getDeepestRouteName(state);
+        if (routeName) setActiveScreenName(routeName);
+      }}
+    >
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         {!isAuthenticated ? (
           <Stack.Screen name="Auth" component={AuthNavigator} />

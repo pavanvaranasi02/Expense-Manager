@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mockControl } from './mockEnv.mjs';
 import {
+  clearAutoTransactionsInRange,
   parseTransactionMessage,
   buildTransactionFingerprint,
   parseBulkMessageText,
@@ -163,5 +164,58 @@ test.describe('Auto Expense & Credit Transaction Service', () => {
     assert.equal(parsed.amount, 480);
     assert.equal(parsed.accountId, 'acc_hdfc');
     assert.equal(parsed.referenceId, '654321987');
+  });
+
+  test('7. Clears auto-tracked transactions in selected range and restores balance', async () => {
+    await updateAutoTrackSettings({
+      enabled: true,
+      autoAddExpenses: true,
+      autoAddCredits: true,
+    });
+
+    const msgExp = {
+      body: 'Rs.500.00 debited from A/c XX1234 at Swiggy Ref 101010101',
+      timestamp: new Date('2026-12-04T10:00:00Z').getTime(),
+    };
+    const msgInc = {
+      body: 'Rs.200.00 credited to A/c XX1234 Refund Ref 202020202',
+      timestamp: new Date('2026-12-04T12:00:00Z').getTime(),
+    };
+
+    const synced = await processMessagesBatch([msgExp, msgInc], {
+      accounts: ACCOUNTS,
+      existingExpenses: [],
+      existingIncomes: [],
+    });
+    assert.equal(synced.addedExpenses, 1);
+    assert.equal(synced.addedCredits, 1);
+
+    const cleared = await clearAutoTransactionsInRange(
+      new Date('2026-12-04T00:00:00Z'),
+      new Date('2026-12-04T23:59:59Z')
+    );
+    assert.equal(cleared.success, true);
+    assert.equal(cleared.deletedExpenses, 1);
+    assert.equal(cleared.deletedCredits, 1);
+
+    // Can re-sync the same messages cleanly after clearing
+    const resynced = await processMessagesBatch([msgExp, msgInc], {
+      accounts: ACCOUNTS,
+      existingExpenses: [],
+      existingIncomes: [],
+    });
+    assert.equal(resynced.addedExpenses, 1);
+    assert.equal(resynced.addedCredits, 1);
+  });
+
+  test('8. Ignores FASTag / toll deduction messages', () => {
+    const tollMsg = parseTransactionMessage(
+      {
+        title: 'BG-IDFCFB-S',
+        body: 'INR 10 toll paid from IDFC FIRST Bank Tag 3XXXA4C0 for vehicle no. TG08AD7413 at Nanakramguda on 05/12/2026 08:23. Avbl. Bal.: INR345.00.',
+      },
+      ACCOUNTS
+    );
+    assert.equal(tollMsg, null);
   });
 });

@@ -134,6 +134,12 @@ export const releaseIdempotencyLock = (idempotencyKey, createdId = null) => {
   }
 };
 
+export const forgetIdempotencyKey = (idempotencyKey) => {
+  if (!idempotencyKey) return;
+  inFlightKeys.delete(idempotencyKey);
+  completedKeys.delete(idempotencyKey);
+};
+
 export const clearIdempotencyLocks = () => {
   inFlightKeys.clear();
   completedKeys.clear();
