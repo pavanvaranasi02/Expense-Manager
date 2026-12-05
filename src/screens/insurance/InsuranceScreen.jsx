@@ -403,7 +403,7 @@ const styles = StyleSheet.create({
   },
   heroCard: {
     backgroundColor: Theme.colors.primary,
-    borderRadius: Theme.borderRadius.lg,
+    borderRadius: Theme.radius.lg,
     padding: 18,
   },
   heroTop: {
@@ -457,7 +457,7 @@ const styles = StyleSheet.create({
   list: { gap: 12 },
   policyCard: {
     backgroundColor: Theme.colors.surface,
-    borderRadius: Theme.borderRadius.lg,
+    borderRadius: Theme.radius.lg,
     borderWidth: 1,
     borderColor: Theme.colors.border,
     padding: 14,
@@ -484,7 +484,7 @@ const styles = StyleSheet.create({
   metricsRow: {
     flexDirection: 'row',
     backgroundColor: Theme.colors.surfaceMuted,
-    borderRadius: Theme.borderRadius.md,
+    borderRadius: Theme.radius.md,
     padding: 10,
     gap: 12,
   },

@@ -99,7 +99,7 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 400,
     backgroundColor: Theme.colors.surface,
-    borderRadius: Theme.borderRadius.xl || 20,
+    borderRadius: Theme.radius.xl || 20,
     padding: 22,
     borderWidth: 1,
     borderColor: Theme.colors.border,
@@ -176,7 +176,7 @@ const styles = StyleSheet.create({
   ctaBtn: {
     marginTop: 22,
     backgroundColor: Theme.colors.primary,
-    borderRadius: Theme.borderRadius.md,
+    borderRadius: Theme.radius.md,
     paddingVertical: 13,
     alignItems: 'center',
   },
