@@ -8,7 +8,7 @@ import { addExpense, deleteExpense, getExpenses } from './expenseService';
 import { toPaise } from './financialCalculationService';
 import { addIncome, deleteIncome, getIncomes } from './incomeService';
 import { getLocalProfile, isLocalMode, saveLocalProfile } from './localStorageService';
-import { forgetIdempotencyKey } from './transactionValidation';
+import { forgetIdempotencyKey, clearIdempotencyLocks } from './transactionValidation';
 
 const SETTINGS_KEY_PREFIX = 'kosh_auto_track_settings_';
 const PROCESSED_KEYS_PREFIX = 'kosh_auto_track_processed_';
@@ -1081,6 +1081,27 @@ export const clearAutoTransactionsInRange = (startDate, endDate, options = {}) =
           }
         }
       }
+
+      // Prune any stale processedMap keys whose transactions no longer exist in DB
+      // (e.g., deleted manually from Transactions list or Firestore)
+      const deletedExpIds = new Set(expensesToDelete.map((e) => e.id));
+      const deletedIncIds = new Set(incomesToDelete.map((i) => i.id));
+      const remainingKeys = new Set([
+        ...(expRes?.expenses || [])
+          .filter((e) => !deletedExpIds.has(e.id))
+          .map((e) => e.idempotencyKey)
+          .filter(Boolean),
+        ...(incRes?.incomes || [])
+          .filter((i) => !deletedIncIds.has(i.id))
+          .map((i) => i.idempotencyKey)
+          .filter(Boolean),
+      ]);
+      for (const key of Object.keys(processedMap)) {
+        if (!remainingKeys.has(key)) {
+          delete processedMap[key];
+        }
+      }
+      clearIdempotencyLocks();
 
       await saveProcessedMap(userId, processedMap);
 
