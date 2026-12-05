@@ -204,25 +204,44 @@ const SettingsScreen = ({ navigation }) => {
         },
         {
           text: "Allow Background & Notifications",
-          onPress: async () => {
-            const perms = await requestBackgroundAndNotificationPermissions();
-            await persistAutoTrackPatch({
-              enabled: true,
-              backgroundRunning: true,
-              notificationAccessGranted: perms.notificationPermission,
-              lastSyncedAtMs: autoTrackSettings.lastSyncedAtMs || Date.now(),
-            });
-            await startContinuousBackgroundListener();
-            if (Platform.OS === "android") {
-              const status = await getAutoTrackPermissionStatus();
-              if (!status.notificationAccess) {
-                await openNotificationAccessSettings();
-              } else if (!status.batteryOptimizationIgnored) {
-                await openBackgroundOptimizationSettings();
+          onPress: () => {
+            // Persist & start listener without blocking the Settings redirect
+            (async () => {
+              try {
+                const perms = await requestBackgroundAndNotificationPermissions();
+                await persistAutoTrackPatch({
+                  enabled: true,
+                  backgroundRunning: true,
+                  notificationAccessGranted: perms.notificationPermission,
+                  lastSyncedAtMs: autoTrackSettings.lastSyncedAtMs || Date.now(),
+                });
+                await startContinuousBackgroundListener();
+              } catch (err) {
+                console.log("⚠️ Auto-track enable warning:", err?.message || err);
               }
-            } else {
-              await Linking.openSettings();
-            }
+            })();
+
+            // Wait briefly for AppAlert <Modal> to finish unmounting before opening OS Settings
+            setTimeout(async () => {
+              try {
+                if (Platform.OS === "android") {
+                  const status = await getAutoTrackPermissionStatus();
+                  const opened = !status.notificationAccess
+                    ? await openNotificationAccessSettings()
+                    : await openBackgroundOptimizationSettings();
+                  if (!opened) {
+                    await Linking.openSettings();
+                  }
+                } else {
+                  await Linking.openSettings();
+                }
+              } catch (err) {
+                Alert.alert(
+                  "Open Settings",
+                  `Please open your device Settings for KOSH manually (${err?.message || "unable to redirect"}).`
+                );
+              }
+            }, 150);
           },
         },
       ]
